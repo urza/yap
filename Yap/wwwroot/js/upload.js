@@ -5,16 +5,18 @@ import { away } from './api.js';
 
 const IMAGE_EXTENSIONS = ['.jpg', '.jpeg', '.jfif', '.png', '.gif', '.webp', '.bmp', '.tiff', '.tif', '.avif', '.heic', '.heif'];
 const VIDEO_EXTENSIONS = ['.mp4', '.m4v', '.webm', '.mov', '.avi', '.mkv', '.3gp', '.3g2'];
-const EXTENSIONS = [...IMAGE_EXTENSIONS, ...VIDEO_EXTENSIONS];   // IB-31 + ecosystem formats (#22)
+const EXTENSIONS = [...IMAGE_EXTENSIONS, ...VIDEO_EXTENSIONS];   // IB-31: the kinds, plus what phones and Windows write (.heic, .jfif, .3gp)
 const MAX_FILES = 10;                                            // IB-32
-const MAX_PIXELS = 50_000_000;                                   // matches ImageService.MaxPixels
+const MAX_PIXELS = 50_000_000;                                   // the server refuses more (ImageService.MaxPixels, IB-32)
 // A picture the browser has to redraw lands on one canvas. iOS caps a canvas at 16,777,216 px and refuses a larger
 // one without an error: toBlob gives null. 16 MP fits every device, so a picture over 50 MP goes down to 16 MP.
 const DOWNSCALE_TARGET_PIXELS = 16_000_000;
 const MAX_WEBP_SIDE = 16383;                                     // WebP format side ceiling
 
-// Pasted/dropped files may arrive without an extension (or with dots inside the title, e.g. "Screenshot 2026.11.27").
-// Append an extension from the browser's reported MIME whenever the name does not already end with a known one (#23).
+// A pasted or dropped file can come with a name that has no extension, or with dots inside the title and no
+// extension at the end ("Screenshot 2026.11.27"). The server decides by the extension of the name alone
+// (TusEndpoints.cs) and refuses such a file, so the client gives the file its extension, from the type the browser
+// reports, whenever the name does not end with a known one.
 const PASTED = {
   'image/png': '.png', 'image/jpeg': '.jpg', 'image/pjpeg': '.jpg', 'image/gif': '.gif', 'image/webp': '.webp',
   'image/bmp': '.bmp', 'image/x-ms-bmp': '.bmp', 'image/tiff': '.tiff',
@@ -41,13 +43,15 @@ function normalizeFile(picked) {
     name += PASTED[type];
     ext = extOf(name);
   }
-  // Windows Chrome/Edge frequently saves JPEGs as .jfif (#22); normalize to .jpg so server extension rules stay lean.
+  // Chrome and Edge on Windows save a JPEG from the web as .jfif. The name becomes .jpg here, so the server's list
+  // of kinds needs no entry for a habit of one browser.
   if (ext === '.jfif') {
     name = name.slice(0, -5) + '.jpg';
     type = type || 'image/jpeg';
     ext = '.jpg';
   }
-  // Browsers often report file.type === "" for .mkv/.avi/.mov on drop or paste (#21).
+  // A dropped or pasted .mkv, .avi or .mov often comes with an empty type: the browser knows no MIME type for it.
+  // The tray's video thumbnail and the upload metadata read the type, so it comes from the extension.
   if (VIDEO_MIMES[ext] && !type.startsWith('video/')) type = VIDEO_MIMES[ext];
   return name === picked.name && type === picked.type
     ? picked
@@ -192,7 +196,8 @@ function decodeFor(file, sniff, maxPixels, maxSide) {
 const TOO_LARGE_HERE = 'This picture is too large to send from this device';
 
 // The picture of a message, as the server takes it, or a smaller copy:
-// - a JPEG, PNG, GIF, WebP, BMP or TIFF of 50 MP or less goes as it is, so animations and originals stay intact;
+// - a JPEG, PNG, GIF, WebP, BMP or TIFF of 50 MP or less goes as it is, so animations and originals stay intact
+//   (the server stores a TIFF as a WebP, because Chrome and Firefox show no TIFF);
 // - a picture over 50 MP goes down to 16 MP, because the server refuses more (IB-32) and phone panoramas and
 //   108 MP shots are over it;
 // - an AVIF or HEIC (also one saved as .jpg) becomes a WebP, because the server does not decode these;
@@ -213,7 +218,7 @@ async function prepareImage(file) {
   if (!needsFormatConvert) {
     let { width, height } = sniff;
     if (width && height && width * height <= MAX_PIXELS) return { file };
-    if (width && height && ['gif', 'webp'].includes(sniff.format)) return { error: `Picture has too many pixels (${width} x ${height}, max 50 megapixels)` };
+    if (width && height && ['gif', 'webp'].includes(sniff.format)) return { error: `This animation is too large to send (${width} x ${height} pixels). The limit is 50 megapixels` };
     try {
       const bmp = await decodeFor(file, sniff, DOWNSCALE_TARGET_PIXELS, MAX_WEBP_SIDE);
       // a JPEG whose size the header did not give (the SOF is past 64 KB): the decode tells it
@@ -246,8 +251,9 @@ export function prepareChatImage(file) {
   return run;
 }
 
-// Prepares a profile picture pick client-side (#5): rejects empty/SVG/corrupt files with clear reasons and resizes
-// large or AVIF/HEIC photos to <= 512px WebP so >50 MP panoramas and modern formats work as avatars.
+// A profile picture before its upload: an empty, SVG or broken file is refused with the reason, and a large photo,
+// an AVIF or a HEIC becomes a WebP of 512 px or less. The server does not read AVIF or HEIC, and a 108 MP panorama
+// is over its pixel limit; as 512 px both work as a profile picture.
 export async function prepareAvatarFile(file) {
   if (!file || file.size === 0) return { error: 'File is empty' };
   if (file.type === 'image/svg+xml' || extOf(file.name) === '.svg') return { error: 'SVG images are not supported for profile pictures' };
@@ -255,7 +261,7 @@ export async function prepareAvatarFile(file) {
 
   const head = await file.slice(0, 65536).arrayBuffer();
   const sniff = sniffImageHeader(head);
-  if (!sniff) return { error: 'Unsupported or corrupted image format' };
+  if (!sniff) return { error: 'This file is not a picture, or it is damaged' };
 
   if ((sniff.format === 'gif' || sniff.format === 'webp') && sniff.width * sniff.height > 0 && sniff.width * sniff.height <= MAX_PIXELS)
     return { file };
@@ -271,22 +277,35 @@ export async function prepareAvatarFile(file) {
     const scaled = await encodeScaled(bmp, 1024 * 1024, 512, baseName, ['png', 'gif', 'webp', 'bmff-image'].includes(sniff.format));
     return scaled ? { file: scaled } : { error: 'Could not process this image' };
   } catch {
-    if (sniff.format === 'tiff') return { file };
-    return { error: 'Unsupported or corrupted image format' };
+    if (sniff.format === 'tiff') return { file };   // Chrome cannot decode a TIFF; the server can, and makes the 128 px picture
+    return { error: 'This file is not a picture, or it is damaged' };
   }
 }
 
-// The server stops video compression after 15 minutes (VideoService.cs). WORK_MS stays above that.
+// The result of a video comes after its compression (TusEndpoints.cs), and a long video takes minutes: with a count
+// of 30 polls the client refused a file that the server was about to finish. The server stops the compression after
+// 15 minutes (VideoService.cs). WORK_MS is above that, as the end for a server that answers 202 and never finishes.
 const WORK_MS = 17 * 60 * 1000;
+// The uploads can go to another origin than the page (ServerConfig.UploadUrl, a host in front of Cloudflare's
+// 100 MB body limit). A request there carries the upload token instead of the cookie, which a cross-site request
+// does not send (TusEndpoints.cs). Both go when the Cloudflare test is done, see the note at onBeforeRequest.
 function isCrossOrigin(targetUrl) {
   try { return new URL(targetUrl, location.origin).origin !== location.origin; }
   catch { return false; }
 }
+// Answers that mean "try again later", not "refused": the answers of a proxy for a server that is away (`away`), a
+// 408 (the proxy closed a slow request) and a 429 (rate limit).
 const transientStatus = status => away(status) || status === 408 || status === 429;
 
-// Polls GET /api/tus/info/{id} until 200 (done) or 404 (unknown). Once the server answers 202 (still processing),
-// transient network/proxy outages do not burn the 30-attempt ceiling (#16), and if the loop finally exits while the
-// network/proxy is still unreachable (`!lastReached`), `reached: false` keeps the upload resumable instead of refusing.
+// The server processes a file after its last chunk; its info appears when it is done. The server answers 200 with
+// the info, 202 while it still works on the file, and 404 for an upload it does not know (TusEndpoints.cs): a 404
+// ends the polls at once, with no info. `reached` tells whether the server answered the last poll (a proxy's answer
+// for it does not count, `transientStatus`): no answer means the network or the server went away, not that the server
+// is slow, and the caller keeps the upload for a resume instead of a refusal. `tick` runs on every poll, a sign of
+// life for the stall check of sender.js.
+// A 202 does not use up an attempt. After a 202, a poll that nobody answers does not use one up either, 45 times
+// over: a proxy that restarts in the middle of a 10-minute encode made the client refuse a video the server then
+// finished. The allowance comes back with every 202.
 async function info(uploadUrl, attempts = 30, tick = () => {}, uploadToken = null) {
   const base = uploadUrl.slice(0, uploadUrl.lastIndexOf('/'));
   const id = uploadUrl.split('/').pop();
@@ -314,6 +333,10 @@ async function info(uploadUrl, attempts = 30, tick = () => {}, uploadToken = nul
   return { info: null, reached: lastReached };
 }
 
+// lib/tus.min.js loads async (index.html), so it can run after the first upload starts: the sender sends the outbox
+// at boot. Every upload waits here. Without the wait, `new tus.Upload` throws, the promise of uploadFile() never
+// settles, and its file holds one of the sender's upload slots for good. A failed load (no network and no cached
+// copy) rejects; a reload loads the script again.
 function tusReady() {
   if (window.tus) return Promise.resolve();
   const script = document.getElementById('tus-script');
@@ -324,9 +347,13 @@ function tusReady() {
   });
 }
 
+// The reason for the person out of a refused request. The server's own refusal is the plain body (tus FailRequest),
+// a refusal of the framework is a ProblemDetails JSON, and a 413 from a proxy in front of the server has a body in
+// the proxy's words: a 5 MB chunk over the proxy's limit is the admin's problem, and the person needs a text that
+// says what to do (send a smaller file).
 function readableRefusal(response, fallback) {
   const status = response?.getStatus?.() ?? 0;
-  if (status === 413) return 'The file is too large for this server';   // a proxy in front refused a 5 MB chunk: the admin's problem, not the person's
+  if (status === 413) return 'The file is too large for this server';
   const raw = response?.getBody?.()?.trim();
   if (!raw) return fallback;
   if (raw.startsWith('{')) {
@@ -338,10 +365,14 @@ function readableRefusal(response, fallback) {
   return raw;
 }
 
+// Which answers on an upload URL mean "this URL cannot be used", not "this file is refused": 404, the server does
+// not have the upload (it removed it after a day without a chunk, or it has finished it); 409 and 423, it still
+// holds the lock of a request that died with the network. tus has retried 409 and 423 for nine seconds by then.
 const urlGone = status => status === 404 || status === 409 || status === 423;
 
-// One-shot upload for interactive surfaces (GIF picker & GIF library, #24) built on top of uploadFile so it gets
-// full resumability across multi-second network drops, proper 202 polling, and exact OnBeforeCreate refusal text.
+// One file with metadata for the GIF picker and the GIF library (kind, target, folder). Resolves to the server's
+// info object, or to an error object with the server's reason. Built on uploadFile, so a drop of the network for a
+// few seconds goes on from the server's bytes, and the wait for the result is the same 202 poll as in the chat.
 export async function uploadOne(file, endpoint, metadata = {}, { uploadToken = null } = {}) {
   let resumeUrl = null;
   // 30 s without a byte ends the tries. The deadline moves with the progress: a 300 MB pack on a slow up-link
@@ -362,7 +393,18 @@ export async function uploadOne(file, endpoint, metadata = {}, { uploadToken = n
   }
 }
 
-// One file to the TUS endpoint. Returns { promise, abort }.
+// One file to the TUS endpoint. Returns { promise, abort }. The promise resolves to one of
+//   { info }     the server's result for the processed file;
+//   { error }    the server refused the file: the line for the person (`rawError`: the server's text alone, for
+//                the GIF library's own strip; else with the file name in front, for the failed row);
+//   { retry }    nobody answered (the network, or the server, is away): not a failure, the sender keeps the file
+//                for the next wake-up (OF-08);
+//   { aborted }  abort() was called.
+// `url` is the upload URL of an earlier try, kept by the sender: the upload goes on from the bytes the server has.
+// onUrl(url) tells the sender the URL to keep, and onUrl(null) that the kept one is of no use. onProgress(bytes)
+// is the progress and also the sign of life for the sender's stall check; the polls for the result call it with
+// null: no new byte, but somebody is still at work. `uploadToken` goes with a cross-origin endpoint (isCrossOrigin).
+// abort(true) deletes the upload on the server (Cancel, IB-34); abort(false) keeps it for the next try.
 export function uploadFile(file, endpoint, { metadata = {}, url = null, uploadToken = null, rawError = false, onUrl = () => {}, onProgress = () => {} } = {}) {
   let over = false, settle = null, current = null;
   let fresh = false;   // one upload from zero after an unusable URL; a second unusable URL is a wait, never a loop
@@ -370,11 +412,12 @@ export function uploadFile(file, endpoint, { metadata = {}, url = null, uploadTo
   const finish = outcome => { if (!over) { over = true; settle(outcome); } };
   const refusal = reason => ({ error: rawError ? reason : `"${file.name}" — ${reason}` });
 
+  // The server processes the file after its last byte; the result appears when it is done.
   const result = async at => {
     const { info: got, reached } = await info(at, 30, () => { if (!over) onProgress(null); }, uploadToken);
-    if (got?.type === 'error') return refusal(got.error ?? 'Upload failed');
+    if (got?.type === 'error') return refusal(got.error ?? 'Upload failed');   // the server took the file and refused it (a voice message it could not transcode)
     if (got) return { info: got };
-    return reached ? null : { retry: true };
+    return reached ? null : { retry: true };   // null: the server answers and has no result (it does not know the upload, or it never finished the file)
   };
 
   const fromZero = () => {
@@ -392,26 +435,37 @@ export function uploadFile(file, endpoint, { metadata = {}, url = null, uploadTo
       endpoint: from ? null : endpoint, uploadUrl: from,
       chunkSize: 5 * 1024 * 1024, retryDelays: [0, 1000, 3000, 5000],
       headers,
-      storeFingerprintForResuming: false,
+      storeFingerprintForResuming: false,   // the sender keeps the URL with the outbox row; tus's own copy in localStorage was never read or removed
       metadata: { filename: file.name, filetype: file.type, ...metadata },
-      // Post-Cloudflare-test cleanup: cross-origin withCredentials + X-Upload-Auth can be removed with ServerConfig.UploadUrl (#19).
+      // A cross-origin upload host (ServerConfig.UploadUrl) gets the cookie when the browser sends it cross-site; the
+      // X-Upload-Auth header stands in when it does not (TusEndpoints.ResolveUser). Post-Cloudflare-test cleanup:
+      // this, the header and isCrossOrigin go with UploadUrl.
       onBeforeRequest: req => {
         if (cross) {
           const xhr = req.getUnderlyingObject?.();
           if (xhr) xhr.withCredentials = true;
         }
       },
-      // Retry transient 408 (timeout) and 429 (rate-limit) alongside 409/423 and 5xx (#15).
+      // tus retries a 409, a 423 and a 5xx by itself. A 408 (the proxy closed a slow chunk) and a 429 (rate limit)
+      // pass as fast, and without this line each of them ended the upload as a refusal.
       onShouldRetry: err => {
         const status = err?.originalResponse ? err.originalResponse.getStatus() : 0;
         if (status === 408 || status === 409 || status === 423 || status === 429) return true;
         return !status || (status >= 500 && status < 600);
       },
       onUploadUrlAvailable: () => {
-        u.options.endpoint = null;   // a retry inside tus-js-client goes on at the URL; with the endpoint still set it would create a second upload from zero
+        // From here tus has no endpoint. With one, it answers a 404 on the HEAD of a retry by creating a new upload
+        // by itself, and a 404 there can also mean "finished": the server moves a finished file out of the tus
+        // store (TusEndpoints.cs). A last chunk whose answer was lost would go again from zero, as a second copy.
+        // Without an endpoint the 404 comes to onError, which asks for the result first.
+        u.options.endpoint = null;
         onUrl(u.url);
       },
       onProgress: bytes => { if (!over) onProgress(bytes); },
+      // tus gives up after its own retries (about nine seconds). No response at all means nobody was reached, and
+      // so does the answer of a proxy for a server that restarts (`transientStatus`): the file waits with its URL,
+      // and goes on from the server's bytes when the server is back. An answer's body is the server's reason (a
+      // voice message on a server without ffmpeg, IB-71); tus's own message wraps it in a paragraph of request details.
       onError: async error => {
         if (over) return;
         const response = error?.originalResponse;
@@ -421,8 +475,9 @@ export function uploadFile(file, endpoint, { metadata = {}, url = null, uploadTo
           finish(refusal(readableRefusal(response, error?.message || 'Upload failed')));
           return;
         }
-        // Any 404/409/423 on an existing upload URL may mean the server already received the final chunk and is
-        // finishing (or finished) post-processing (#18): check /api/tus/info/{id} before restarting from 0 bytes.
+        // A 404, 409 or 423 on an upload URL can mean that the server has the last chunk and works on the file, or
+        // has finished it (the HEAD of a retry after a lost answer). The result endpoint tells which: the result,
+        // "still at work", or at once "unknown". Only then does the upload start again from zero.
         if (u.url) {
           const done = await result(u.url);
           if (over) return;
@@ -433,16 +488,19 @@ export function uploadFile(file, endpoint, { metadata = {}, url = null, uploadTo
       onSuccess: async () => {
         if (over) return;
         onProgress(file.size);
-        finish(await result(u.url) ?? refusal('server processing timeout'));
+        finish(await result(u.url) ?? refusal('The server did not finish this file in time'));
       },
     });
     u.start();
   };
 
+  // tus may still be loading (tusReady). An abort during that wait starts nothing. A failed load is a wait: the
+  // file goes again at the next wake-up (OF-08).
   tusReady().then(() => { if (!over) attempt(url); }, () => finish({ retry: true }));
 
   return {
     promise,
+    // tus calls neither onSuccess nor onError after abort(), so the promise settles here.
     abort: discard => { current?.abort(discard).catch(() => {}); finish({ aborted: true }); },
   };
 }

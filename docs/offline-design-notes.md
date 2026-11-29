@@ -34,7 +34,7 @@ Send appends a row and paints the pending message in the timeline. That is the w
 
 ## The sender
 
-Two things run, both driven by events, never by a timer.
+Two things run, both driven by events. One timer exists, the backoff after an upload that nobody answered (see the wake-ups below).
 
 The uploads. The files of the queued rows upload, oldest row first, at most three at one time over all rows. A browser opens six connections to one host over HTTP/1.1. Without the limit, the chunks of a slow upload fill them, and the POST of a text message waits for a free one.
 
@@ -48,7 +48,7 @@ The post loop:
 
 An upload that nobody answers stops the uploads in the same way: no upload starts until a wake-up. The post loop and the uploads do not wait for each other.
 
-Wake-ups: the `online` event, a SignalR reconnect, the tab becoming visible, a new row appended. No poll, no backoff table, no attempt counter, no persisted next-attempt time.
+Wake-ups: the `online` event, a SignalR reconnect, the tab becoming visible, a new row appended, and one timer. The timer covers the case the events miss: the upload chunks fail while SignalR stays connected. A proxy that refuses the chunks, or a server that restarts behind a tunnel that keeps the socket open, gives no `online` event and no reconnect, and the outbox stayed paused until a reload (found in the media uploads PR, 2026-11). After an upload that nobody answered, the timer fires one wake-up after 5 seconds, then after 10, 20, up to 60 seconds between tries. An answer from the server resets the wait to 5 seconds. Nothing of this is persisted: a reload starts at 5 seconds again. No attempt counter: a row waits as long as it takes. No poll of the server while nothing is pending.
 
 A wake-up during a run marks the run to go again when it ends. An upload with no progress for five seconds at a wake-up is given up: the files that are done stay done, and the file that was given up goes on from the bytes the server has in the run that follows. A socket that died with the network (a phone's Wi-Fi switched off mid-upload) may never report an error, and without this the loop would wait for it forever.
 
