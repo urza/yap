@@ -1,0 +1,6 @@
+Change: On Android the file inputs of the chat and of the profile picture keep MIME entries only in their accept list, so the chooser shows the gallery again.
+Preconditions: A signed-in user on an Android phone or tablet with Chrome (or a Chromium browser), with at least one picture in the gallery.
+User Flow: Open a room. Tap the + button next to the message box. Tap the item that opens the file chooser.
+Expected Result: The Android chooser or the photo picker shows the gallery pictures. The user picks a picture and it lands in the attachment tray. The same holds for Settings > Profile > Upload Picture.
+Edge Cases: On a desktop browser the accept list keeps its file extensions, so a Windows dialog still lists .mkv and .heic files under the default filter.
+Bug Repro: Before the fix, the + chooser on an Android tablet offered Camera, Video camera and the document picker only. No gallery entry was shown.

@@ -10,7 +10,7 @@ import { inline, pick } from '../render/text.js';
 import * as hub from '../hub.js';
 import * as overlays from './overlays.js';
 import * as sender from '../sender.js';
-import { check as checkFiles } from '../upload.js';
+import { check as checkFiles, keepMimeTypesOnAndroid } from '../upload.js';
 import { EmojiPicker } from './emoji-picker.js';
 import { setReplyTarget } from './message.js';
 import { GifPicker } from './gif-picker.js';
@@ -43,6 +43,7 @@ export function Composer(root) {
   const container = box.querySelector('.message-input-container');
   const area = box.querySelector('.message-input');
   const fileInput = box.querySelector('input[type=file]');
+  keepMimeTypesOnAndroid(fileInput);   // the gallery entry of the Android chooser depends on it
   const tray = box.querySelector('.attachment-tray');
   const sendButton = box.querySelector('.send-button');
   const replyBar = box.querySelector('.reply-bar');

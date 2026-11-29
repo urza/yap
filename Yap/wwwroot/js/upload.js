@@ -52,6 +52,16 @@ function normalizeFile(picked) {
     : new File([picked], name, { type, lastModified: picked.lastModified });
 }
 
+// Chromium on Android builds the chooser from the accept list. A list of MIME types only (image/*, video/*) opens
+// the photo picker, and the gallery is in it. One file extension in the list (.mkv, .jfif) makes the chooser
+// generic: camera, video camera and the document picker, and the gallery is gone (tablet reports, 2026-11-29).
+// The extensions stay on the desktop: a Windows dialog hides .mkv or .heic behind the video/* filter when Windows
+// does not know the type. So on Android the input keeps the MIME entries only.
+export function keepMimeTypesOnAndroid(input) {
+  if (!/Android/i.test(navigator.userAgent)) return;
+  input.accept = input.accept.split(',').filter(entry => entry.includes('/')).join(',');
+}
+
 // Splits a pick into the files that go to the tray and the lines of the refusal dialog (IB-35). `inTray` is
 // what waits there already: the limit is per message, not per pick (IB-32).
 export function check(files, maxMB, inTray = 0) {
