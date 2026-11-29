@@ -447,7 +447,7 @@ export function uploadFile(file, endpoint, { metadata = {}, url = null, uploadTo
         }
       },
       // tus retries a 409, a 423 and a 5xx by itself. A 408 (the proxy closed a slow chunk) and a 429 (rate limit)
-      // pass as fast, and without this line each of them ended the upload as a refusal.
+      // pass as fast: a retry within seconds here, not a wait for the next wake-up of the sender (transientStatus).
       onShouldRetry: err => {
         const status = err?.originalResponse ? err.originalResponse.getStatus() : 0;
         if (status === 408 || status === 409 || status === 423 || status === 429) return true;
