@@ -253,11 +253,30 @@ public partial class GifService
     /// Progress arrives via <see cref="OnImportProgress"/>, which the broadcaster sends to the actor as the
     /// gifImport hub message, so no HTTP polling is needed. Returns the id progress events carry.
     /// </summary>
-    public Guid StartPackImport(string zipPath, Guid actorUserId, bool serverTarget)
+    public void StartPackImport(Guid importId, string zipPath, Guid actorUserId, bool serverTarget)
+        => _ = Task.Run(() => RunPackImportAsync(importId, zipPath, actorUserId, serverTarget));
+
+    // A pack entry goes in without the duration check of a single upload, so a still .png would become a one-frame
+    // "GIF" in the library: a cover.png or a screenshot in the zip. Only an APNG imports, which has an acTL chunk
+    // before the first IDAT (the .apng extension says so by itself).
+    private static bool IsAnimatedPng(string path)
     {
-        var importId = Guid.NewGuid();
-        _ = Task.Run(() => RunPackImportAsync(importId, zipPath, actorUserId, serverTarget));
-        return importId;
+        try
+        {
+            using var stream = File.OpenRead(path);
+            Span<byte> header = stackalloc byte[8];
+            if (stream.Read(header) < 8) return false;   // the signature
+            while (stream.Read(header) == 8)
+            {
+                var length = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(header[..4]);
+                var type = System.Text.Encoding.ASCII.GetString(header[4..]);
+                if (type == "acTL") return true;
+                if (type is "IDAT" or "IEND" || length < 0) return false;
+                stream.Seek(length + 4L, SeekOrigin.Current);   // the data and its CRC
+            }
+        }
+        catch { }
+        return false;
     }
 
     private async Task RunPackImportAsync(Guid importId, string zipPath, Guid actorUserId, bool serverTarget)
@@ -325,6 +344,11 @@ public partial class GifService
                     }
 
                     var entryPath = zipEntry.FullName.Replace('\\', '/');
+                    if (ext.Equals(".png", StringComparison.OrdinalIgnoreCase) && !IsAnimatedPng(tempPath))
+                    {
+                        skipped++;
+                        continue;
+                    }
                     var item = manifest?.GetValueOrDefault(entryPath);
                     var hasManifestTags = item?.Tags is { Count: > 0 };
 

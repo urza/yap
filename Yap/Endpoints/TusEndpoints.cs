@@ -3,6 +3,7 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.AspNetCore.Server.Kestrel.Core.Features;
 using tusdotnet;
 using tusdotnet.Models;
@@ -45,17 +46,26 @@ public static class TusEndpoints
         // upload.js). With a refusal the person sees a failed file at once and can send it again.
         foreach (var result in Directory.EnumerateFiles(uploads.TusResults))
             if (new FileInfo(result).Length == 0)
+            {
                 WriteResultAtomically(result, new { type = "error", error = "The server restarted before this file was ready" });
+                // The upload behind the marker is complete, and the hourly sweep (TusCleanupService) removes only
+                // incomplete uploads: without this the bytes of every upload a deploy interrupted stay for ever.
+                var fileId = Path.GetFileNameWithoutExtension(result);
+                try { foreach (var path in Directory.GetFiles(uploads.TusTemp, fileId + "*")) File.Delete(path); } catch { }
+            }
 
         app.MapTus("/api/tus", async httpContext =>
         {
-            // Mobile cellular/Wi-Fi handoffs routinely stall >5s mid-chunk; disable Kestrel's 240 B/s rate floor here
-            // so tus can finish or resume cleanly instead of throwing BadHttpRequestException -> HTTP 500 (#15).
-            if (httpContext.Features.Get<IHttpMinRequestBodyDataRateFeature>() is { } minRate)
-                minRate.MinDataRate = null;
-
             var userService = httpContext.RequestServices.GetRequiredService<UserService>();
             var authedUser = ResolveUser(httpContext, userService);
+
+            // Kestrel's floor is 240 B/s after a grace of 5 s, and a phone's hand-over between cellular and Wi-Fi
+            // stalls a chunk for longer: the PATCH died with a 500 (PR 19). A signed-in client gets a floor of 1 B/s
+            // with a grace of two minutes, which ends only a connection that sends nothing at all. The rate is an
+            // average over the whole body, so a stall after the first bytes never trips it. A stranger keeps the
+            // default: an anonymous request gets no way to hold a connection open.
+            if (authedUser is not null && httpContext.Features.Get<IHttpMinRequestBodyDataRateFeature>() is { } minRate)
+                minRate.MinDataRate = new MinDataRate(bytesPerSecond: 1, gracePeriod: TimeSpan.FromMinutes(2));
 
             return new()
             {
@@ -212,12 +222,16 @@ public static class TusEndpoints
                                     File.Move(tusFilePath, zipPath, overwrite: true);
                                     DropTusFiles();
 
-                                    var importId = gifService.StartPackImport(zipPath, user.Id, serverTarget);
+                                    // The id goes to the client before the import starts: the import of a corrupt zip
+                                    // ends in milliseconds, and its progress event names an id the client has to know.
+                                    // The length is read before the import too, which deletes the zip when it fails.
+                                    var importId = Guid.NewGuid();
                                     mediaLog.Log(user.Id, user.Username, originalFileName, $"gif-pack/{importId}",
                                         new FileInfo(zipPath).Length, "gif-pack", ".zip");
                                     logger.LogInformation("GIF pack accepted from {User} → import {ImportId} (server: {Server})",
                                         user.Username, importId, serverTarget);
                                     Done(new { type = "gif-pack", importId });
+                                    gifService.StartPackImport(importId, zipPath, user.Id, serverTarget);
                                     return;
                                 }
 
@@ -428,7 +442,15 @@ public static class TusEndpoints
                             catch (Exception ex)
                             {
                                 logger.LogError(ex, "The work on the finished upload {FileId} failed", fileId);
-                                Refuse("Could not process this file");
+                                try { Refuse("Could not process this file"); }
+                                catch (Exception refusal)
+                                {
+                                    // The refusal itself failed (a full disk). An empty marker would hold the client at
+                                    // 202 for its whole wait; without the marker /info answers 404 and the client sends
+                                    // the file again.
+                                    logger.LogError(refusal, "The refusal of upload {FileId} could not be written", fileId);
+                                    try { File.Delete(resultPath); } catch { }
+                                }
                             }
                         });
                     }
@@ -466,11 +488,18 @@ public static class TusEndpoints
     /// immutable. Revokes automatically when <see cref="User.Token"/> rotates.
     /// Post-Cloudflare-test cleanup: remove with <c>ServerConfig.UploadUrl</c>.
     /// </summary>
+    // The token is readable by page scripts, which the HttpOnly cookie never was. The server has no key of its own,
+    // so the session token signs it, and the expiry inside the signed text bounds a stolen token to a day. The
+    // bootstrap after every connect (hub.js) carries a fresh one. After "Sign out other devices" the open tab's
+    // token is stale until its next connect; its uploads to UploadUrl get a 401 until then.
+    private static readonly TimeSpan UploadTokenLife = TimeSpan.FromHours(24);
     public static string MintUploadToken(User user)
     {
-        var mac = SHA256.HashData(Encoding.UTF8.GetBytes($"yap-tus-upload-v1:{user.Id:N}:{user.Token}"));
-        return $"{user.Id:N}.{Convert.ToHexStringLower(mac)}";
+        var expires = DateTimeOffset.UtcNow.Add(UploadTokenLife).ToUnixTimeSeconds();
+        return $"{user.Id:N}.{expires}.{Convert.ToHexStringLower(UploadTokenMac(user, expires))}";
     }
+    private static byte[] UploadTokenMac(User user, long expires)
+        => SHA256.HashData(Encoding.UTF8.GetBytes($"yap-tus-upload-v2:{user.Id:N}:{expires}:{user.Token}"));
 
     private static User? ResolveUser(HttpContext http, UserService users)
     {
@@ -480,18 +509,16 @@ public static class TusEndpoints
         // Fallback for cross-origin UploadUrl requests carrying X-Upload-Auth (#19).
         if (!http.Request.Headers.TryGetValue(UploadAuthHeader, out var raw) || raw.Count == 0)
             return null;
-        var value = raw[0];
-        if (string.IsNullOrEmpty(value)) return null;
-        var dot = value.IndexOf('.');
-        if (dot <= 0 || !Guid.TryParseExact(value.AsSpan(0, dot), "N", out var userId))
+        var parts = (raw[0] ?? "").Split('.');
+        if (parts.Length != 3 || !Guid.TryParseExact(parts[0], "N", out var userId) || !long.TryParse(parts[1], out var expires))
             return null;
+        if (expires < DateTimeOffset.UtcNow.ToUnixTimeSeconds()) return null;
         if (users.GetById(userId) is not { } user)
             return null;
         byte[] provided;
-        try { provided = Convert.FromHexString(value.AsSpan(dot + 1)); }
+        try { provided = Convert.FromHexString(parts[2]); }
         catch { return null; }
-        var expected = SHA256.HashData(Encoding.UTF8.GetBytes($"yap-tus-upload-v1:{user.Id:N}:{user.Token}"));
-        return CryptographicOperations.FixedTimeEquals(provided, expected) ? user : null;
+        return CryptographicOperations.FixedTimeEquals(provided, UploadTokenMac(user, expires)) ? user : null;
     }
 
     private static long GetMaxUploadBytes(HttpContext httpContext)

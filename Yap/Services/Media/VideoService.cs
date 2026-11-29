@@ -18,13 +18,18 @@ public class VideoService(ILogger<VideoService> logger, GifFfmpegHelper ffmpeg)
         ".mp4", ".m4v", ".webm", ".mov", ".avi", ".mkv", ".3gp", ".3g2"
     };
 
-    // Caps concurrent video ffmpeg processes (poster + transcode) at two so multi-file or multi-user uploads
-    // cannot OOM-kill the server or starve CPU past the 15-minute timeout (#7). Kept separate from GifFfmpegHelper's
-    // semaphore so long video transcodes never block 3-second voice notes or GIF imports.
+    // Two transcodes at one time: with every upload at once, ten videos of one pick ran ten encoders on four cores,
+    // and the box starved until the time limit (#7). Separate from GifFfmpegHelper's semaphore, so a long video
+    // never blocks a 3-second voice note or a GIF import, and separate from the poster gate below, so a 1-second
+    // poster never waits behind two 10-minute encodes.
     private static readonly SemaphoreSlim FfmpegGate = new(2, 2);
+    private static readonly SemaphoreSlim PosterGate = new(2, 2);
     private const int ProbeTimeoutMs = 10_000;
-    // 15 min timeout; the client wait stays above it (WORK_MS in upload.js).
+    // 15 min from the moment the job asks for the gate; the client wait stays above it (WORK_MS in upload.js) and
+    // runs from the end of the upload, so a wait in the queue has to count. Otherwise the client gives up, and the
+    // video that ffmpeg finishes later lands in uploads with no message to show it.
     private const int CompressTimeoutMs = 15 * 60 * 1000;
+    private const int MinCompressMs = 60 * 1000;   // less than this left after the wait: refuse, do not start
 
     /// <summary>
     /// Checks if a file extension is a supported video type.
@@ -127,16 +132,25 @@ public class VideoService(ILogger<VideoService> logger, GifFfmpegHelper ffmpeg)
             var videoMap = await BestVideoStreamMapAsync(videoPath) ?? "-map 0:V:0?";
             // -pix_fmt yuv420p prevents 10-bit HDR / 4:2:2 / 4:4:4 H.264 profiles (#9);
             // trunc(.../2)*2 keeps odd-width inputs (< 1280px) divisible by 2 (#2); -ac 2 downmixes >7.1 layouts (#3).
+            // No thread cap on x264: the gate bounds the load to two encoders, and a cap of two threads made one encode
+            // about two times slower under the same 15-minute limit (a 9-minute phone video would time out alone).
             var args = $"-hide_banner -nostats -y -i \"{videoPath}\" {videoMap} -map 0:a:0? " +
-                       $"-c:v libx264 -pix_fmt yuv420p -crf 23 -preset medium -threads 2 " +
+                       $"-c:v libx264 -pix_fmt yuv420p -crf 23 -preset medium " +
                        $"-vf \"scale='trunc(min(1280,iw)/2)*2':-2\" " +
                        $"-c:a aac -ac 2 -b:a 128k -movflags +faststart -map_metadata -1 \"{outputPath}\"";
             int exitCode;
             string stderr;
+            var deadline = Environment.TickCount64 + CompressTimeoutMs;
             await FfmpegGate.WaitAsync();
             try
             {
-                (exitCode, _, stderr) = await ffmpeg.RunProcessAsync("ffmpeg", args, CompressTimeoutMs, CancellationToken.None);
+                var left = (int)Math.Min(int.MaxValue, deadline - Environment.TickCount64);
+                if (left < MinCompressMs)
+                {
+                    logger.LogWarning("Video compression of {VideoPath} waited {WaitMin} min for a slot: refused as busy", videoPath, (CompressTimeoutMs - left) / 60_000);
+                    return (null, 0, true);
+                }
+                (exitCode, _, stderr) = await ffmpeg.RunProcessAsync("ffmpeg", args, left, CancellationToken.None);
             }
             finally { FfmpegGate.Release(); }
 
@@ -214,25 +228,29 @@ public class VideoService(ILogger<VideoService> logger, GifFfmpegHelper ffmpeg)
         }
     }
 
-    // Corrupt MP4s with intact moov headers but destroyed mdat payloads can exit 0 in ffmpeg while writing 0 video packets (#10).
+    // A corrupt MP4 with an intact moov header and a destroyed mdat payload can exit 0 in ffmpeg with 0 video frames
+    // written (#10). The frame count comes from the output's own header (nb_frames), which ffmpeg writes for MP4:
+    // a read of every packet took its full 10 s on a long video while two other encodes ran, and a timeout then
+    // threw a good 15-minute encode away. A probe that gives no answer (a timeout, exit -1) keeps the file.
     private async Task<bool> HasPlayableOutputAsync(string sourcePath, string outputPath)
     {
         var (_, srcStreams, _) = await ffmpeg.RunProcessAsync(
             "ffprobe", $"-v error -select_streams V:0 -show_entries stream=codec_type -of csv=p=0 \"{sourcePath}\"",
             ProbeTimeoutMs, CancellationToken.None);
         var selector = !string.IsNullOrWhiteSpace(srcStreams) ? "v:0" : "a:0";
-        var (exit, outPackets, _) = await ffmpeg.RunProcessAsync(
-            "ffprobe", $"-v error -select_streams {selector} -count_packets -show_entries stream=nb_read_packets -of csv=p=0 \"{outputPath}\"",
+        var (exit, frames, _) = await ffmpeg.RunProcessAsync(
+            "ffprobe", $"-v error -select_streams {selector} -show_entries stream=nb_frames -of csv=p=0 \"{outputPath}\"",
             ProbeTimeoutMs, CancellationToken.None);
-        return exit == 0 && long.TryParse(outPackets.Trim(), out var packets) && packets > 0;
+        if (exit == -1) return true;
+        return exit == 0 && long.TryParse(frames.Trim(), out var count) && count > 0;
     }
 
-    // The exit code, or -1 when the time limit stopped ffmpeg. Gated by FfmpegGate (separate from GifFfmpegHelper's
-    // LimitedAsync so multi-minute video encodes never block voice messages or GIF previews).
+    // The exit code, or -1 when the time limit stopped ffmpeg. For the poster: its own gate, so it never waits
+    // behind the long encodes of FfmpegGate.
     private async Task<int> RunFfmpegAsync(string args, int timeoutMs = 30_000)
     {
-        await FfmpegGate.WaitAsync();
+        await PosterGate.WaitAsync();
         try { return (await ffmpeg.RunProcessAsync("ffmpeg", args, timeoutMs, CancellationToken.None)).ExitCode; }
-        finally { FfmpegGate.Release(); }
+        finally { PosterGate.Release(); }
     }
 }
