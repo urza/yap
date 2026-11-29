@@ -2,7 +2,7 @@
 // folders, the server library, Browse (the provider's trending GIFs), the upload. A card tap sends; a star only stars.
 
 import { state, on, toggleFavoriteLocally, projectName } from '../store.js';
-import { uploadOne } from '../upload.js';
+import { uploadOne, fitAcceptToDevice } from '../upload.js';
 import { api } from '../api.js';
 import * as hub from '../hub.js';
 import { clone, el, replace } from '../render/dom.js';
@@ -23,6 +23,7 @@ export function GifPicker({ onSend, onUpload, onWarn }) {
   const spinner = picker.querySelector('.gif-search > .gif-spinner');
   const uploadLabel = picker.querySelector('.gif-upload-btn');
   const uploadInput = uploadLabel.querySelector('input');
+  fitAcceptToDevice(uploadInput);   // the gallery entry of the Android chooser depends on it
   const results = picker.querySelector('.gif-results');
   const attribution = picker.querySelector('.gif-attribution');
   const overlay = picker.querySelector('.gif-upload-overlay');

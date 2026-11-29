@@ -8,7 +8,9 @@ const VIDEO_EXTENSIONS = ['.mp4', '.m4v', '.webm', '.mov', '.avi', '.mkv', '.3gp
 const EXTENSIONS = [...IMAGE_EXTENSIONS, ...VIDEO_EXTENSIONS];   // IB-31 + ecosystem formats (#22)
 const MAX_FILES = 10;                                            // IB-32
 const MAX_PIXELS = 50_000_000;                                   // matches ImageService.MaxPixels
-const DOWNSCALE_TARGET_PIXELS = 48_000_000;                      // headroom under 50 MP after rounding
+// A picture the browser has to redraw lands on one canvas. iOS caps a canvas at 16,777,216 px and refuses a larger
+// one without an error: toBlob gives null. 16 MP fits every device, so a picture over 50 MP goes down to 16 MP.
+const DOWNSCALE_TARGET_PIXELS = 16_000_000;
 const MAX_WEBP_SIDE = 16383;                                     // WebP format side ceiling
 
 // Pasted/dropped files may arrive without an extension (or with dots inside the title, e.g. "Screenshot 2026.11.27").
@@ -52,14 +54,35 @@ function normalizeFile(picked) {
     : new File([picked], name, { type, lastModified: picked.lastModified });
 }
 
-// Chromium on Android builds the chooser from the accept list. A list of MIME types only (image/*, video/*) opens
-// the photo picker, and the gallery is in it. One file extension in the list (.mkv, .jfif) makes the chooser
-// generic: camera, video camera and the document picker, and the gallery is gone (tablet reports, 2026-11-29).
+// The accept list of a file input is read by the phone's browser, and two phones need two different lists.
+// Android: Chromium builds the chooser from the list. A list of MIME types only (image/*, video/*) opens the photo
+// picker, and the gallery is in it. One file extension in the list (.mkv, .jfif) makes the chooser generic: camera,
+// video camera and the document picker, and the gallery is gone (tablet reports, 2026-11-29). So on Android the
+// input keeps the MIME entries only.
+// iOS: WebKit converts a HEIC photo to JPEG only when the list does not allow HEIC. With .heic in the list the
+// photo arrives as HEIC, and the browser-side conversion below draws it on a canvas, which iOS caps at 16.7 MP.
+// A 24 MP photo of a current iPhone is over that cap. So on iOS the HEIC entries go, and WebKit gives a JPEG.
 // The extensions stay on the desktop: a Windows dialog hides .mkv or .heic behind the video/* filter when Windows
-// does not know the type. So on Android the input keeps the MIME entries only.
-export function keepMimeTypesOnAndroid(input) {
-  if (!/Android/i.test(navigator.userAgent)) return;
-  input.accept = input.accept.split(',').filter(entry => entry.includes('/')).join(',');
+// does not know the type.
+const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+export function fitAcceptToDevice(input) {
+  let entries = input.accept.split(',').map(e => e.trim()).filter(Boolean);
+  if (/Android/i.test(navigator.userAgent)) entries = entries.filter(e => e.includes('/'));
+  else if (isIOS) entries = entries.filter(e => !/hei[cf]$/i.test(e));
+  input.accept = entries.join(',');
+}
+
+// Whether the pick, drop or paste has a kind the box takes (IB-15, IB-31). A dropped or pasted file of another
+// kind is ignored, not refused with a dialog; the picker's own dialog cannot offer another kind.
+export const isSupported = file => EXTENSIONS.includes(extOf(normalizeFile(file).name));
+
+// Formats that not every browser decodes: HEIC and TIFF only on Safari, AVIF not on old browsers. A file the
+// browser cannot decode would show a broken square in the tray and fail after Send; the pick dialog refuses it
+// instead (IB-35). The test is a decode, so it runs only for these formats.
+const UNCERTAIN_DECODE = ['.heic', '.heif', '.avif', '.tiff', '.tif'];
+export function needsDecodeTest(file) { return UNCERTAIN_DECODE.includes(extOf(file.name)); }
+export function canDecode(file) {
+  return createImageBitmap(file).then(bmp => { bmp.close?.(); return true; }, () => false);
 }
 
 // Splits a pick into the files that go to the tray and the lines of the refusal dialog (IB-35). `inTray` is
@@ -131,9 +154,13 @@ function sniffImageHeader(bytes) {
   return null;
 }
 
-async function encodeScaledWebp(bitmap, maxPixels, maxSide, baseName) {
+const scaleFor = (w, h, maxPixels, maxSide) => Math.min(1, Math.sqrt(maxPixels / Math.max(1, w * h)), maxSide / Math.max(1, w), maxSide / Math.max(1, h));
+
+// Draws the bitmap at the target size and encodes it. WebP first; a browser without a WebP encoder (Safari) answers
+// toBlob with a PNG, and then the fallback keeps the PNG when the source can hold transparency, else a JPEG.
+async function encodeScaled(bitmap, maxPixels, maxSide, baseName, mayHaveAlpha) {
   const w = bitmap.width, h = bitmap.height;
-  const scale = Math.min(1, Math.sqrt(maxPixels / Math.max(1, w * h)), maxSide / Math.max(1, w), maxSide / Math.max(1, h));
+  const scale = scaleFor(w, h, maxPixels, maxSide);
   const targetW = Math.max(1, Math.floor(w * scale));
   const targetH = Math.max(1, Math.floor(h * scale));
   const canvas = document.createElement('canvas');
@@ -143,57 +170,80 @@ async function encodeScaledWebp(bitmap, maxPixels, maxSide, baseName) {
   ctx.drawImage(bitmap, 0, 0, targetW, targetH);
   bitmap.close?.();
   let blob = await new Promise(r => canvas.toBlob(r, 'image/webp', 0.90));
-  if (!blob || blob.type !== 'image/webp') blob = await new Promise(r => canvas.toBlob(r, 'image/jpeg', 0.90));
+  if (blob && blob.type !== 'image/webp' && !mayHaveAlpha) blob = await new Promise(r => canvas.toBlob(r, 'image/jpeg', 0.90));
+  canvas.width = canvas.height = 0;   // iOS counts the canvases of a page against one memory limit: this one is free again
   if (!blob) return null;
-  const outExt = blob.type === 'image/webp' ? '.webp' : '.jpg';
+  const outExt = { 'image/webp': '.webp', 'image/png': '.png' }[blob.type] ?? '.jpg';
   return new File([blob], baseName + outExt, { type: blob.type });
 }
 
-// Option B image preparation (#1, #4, #22 — chosen over Option A reject-only so phone panoramas, 108/200 MP shots,
-// and AVIF/HEIC images work seamlessly):
-// - Valid <= 50 MP server-native images (JPEG/PNG/GIF/WebP/BMP/TIFF) pass through untouched (preserving animations and originals).
-// - > 50 MP images are downscaled client-side onto canvas <= 48 MP before uploading.
-// - AVIF/HEIC containers (including AVIF/HEIC files saved with a .jpg/.png extension) are decoded and converted to WebP.
-// - Corrupt/non-image bytes fail immediately before any TUS request is sent.
-async function prepareChatImage(file) {
+// Decodes for a redraw. A format without EXIF orientation is decoded at the target size, so a 60 MP PNG never
+// holds 240 MB of pixels. A JPEG, HEIC or AVIF can carry a rotation: the oriented width and height are not known
+// before the decode, and a resize to the sniffed sides would distort a rotated photo, so these decode in full.
+function decodeFor(file, sniff, maxPixels, maxSide) {
+  const options = { imageOrientation: 'from-image' };
+  if (['png', 'gif', 'webp', 'bmp'].includes(sniff.format) && sniff.width && sniff.height) {
+    const scale = scaleFor(sniff.width, sniff.height, maxPixels, maxSide);
+    if (scale < 1) Object.assign(options, { resizeWidth: Math.floor(sniff.width * scale), resizeHeight: Math.floor(sniff.height * scale), resizeQuality: 'high' });
+  }
+  return createImageBitmap(file, options);
+}
+
+const TOO_LARGE_HERE = 'This picture is too large to send from this device';
+
+// The picture of a message, as the server takes it, or a smaller copy:
+// - a JPEG, PNG, GIF, WebP, BMP or TIFF of 50 MP or less goes as it is, so animations and originals stay intact;
+// - a picture over 50 MP goes down to 16 MP, because the server refuses more (IB-32) and phone panoramas and
+//   108 MP shots are over it;
+// - an AVIF or HEIC (also one saved as .jpg) becomes a WebP, because the server does not decode these;
+// - a file that is not a picture, or that the browser cannot decode, is refused here, before any upload.
+// An animated GIF or WebP over 50 MP and an animated AVIF would come out as one still frame, so they are refused.
+async function prepareImage(file) {
   const head = await file.slice(0, 65536).arrayBuffer();
   const sniff = sniffImageHeader(head);
   if (!sniff) return { error: 'Could not process this file' };
 
   const baseName = file.name.replace(/\.[^.]+$/, '') || 'image';
   const ext = extOf(file.name);
+  const brand = sniff.format === 'bmff-image' ? String.fromCharCode(...new Uint8Array(head, 8, 4)) : '';
+  if (brand === 'avis') return { error: 'Animated AVIF is not supported' };
   const needsFormatConvert = sniff.format === 'bmff-image' || ['.avif', '.heic', '.heif'].includes(ext);
+  const mayHaveAlpha = ['png', 'gif', 'webp', 'bmff-image'].includes(sniff.format);
 
   if (!needsFormatConvert) {
     let { width, height } = sniff;
-    if (sniff.format === 'jpeg' && (!width || !height)) {
-      try {
-        const bmp = await createImageBitmap(file);
-        width = bmp.width; height = bmp.height;
-        if (width * height <= MAX_PIXELS) { bmp.close?.(); return { file }; }
-        const scaled = await encodeScaledWebp(bmp, DOWNSCALE_TARGET_PIXELS, MAX_WEBP_SIDE, baseName);
-        return scaled ? { file: scaled } : { error: `Picture has too many pixels (${width} x ${height}, max 50 megapixels)` };
-      } catch {
-        return { error: 'Could not process this file' };
-      }
-    }
-    if (width * height <= MAX_PIXELS) return { file };
+    if (width && height && width * height <= MAX_PIXELS) return { file };
+    if (width && height && ['gif', 'webp'].includes(sniff.format)) return { error: `Picture has too many pixels (${width} x ${height}, max 50 megapixels)` };
     try {
-      const bmp = await createImageBitmap(file);
-      const scaled = await encodeScaledWebp(bmp, DOWNSCALE_TARGET_PIXELS, MAX_WEBP_SIDE, baseName);
-      return scaled ? { file: scaled } : { error: `Picture has too many pixels (${width} x ${height}, max 50 megapixels)` };
+      const bmp = await decodeFor(file, sniff, DOWNSCALE_TARGET_PIXELS, MAX_WEBP_SIDE);
+      // a JPEG whose size the header did not give (the SOF is past 64 KB): the decode tells it
+      if (!width || !height) { width = bmp.width; height = bmp.height; if (width * height <= MAX_PIXELS) { bmp.close?.(); return { file }; } }
+      const scaled = await encodeScaled(bmp, DOWNSCALE_TARGET_PIXELS, MAX_WEBP_SIDE, baseName, mayHaveAlpha);
+      return scaled ? { file: scaled } : { error: TOO_LARGE_HERE };
     } catch {
-      return { error: `Picture has too many pixels (${width} x ${height}, max 50 megapixels)` };
+      return { error: width && height ? TOO_LARGE_HERE : 'Could not process this file' };
     }
   }
 
   try {
-    const bmp = await createImageBitmap(file);
-    const converted = await encodeScaledWebp(bmp, DOWNSCALE_TARGET_PIXELS, MAX_WEBP_SIDE, baseName);
-    return converted ? { file: converted } : { error: 'Unsupported or corrupted image format' };
+    const bmp = await decodeFor(file, sniff, DOWNSCALE_TARGET_PIXELS, MAX_WEBP_SIDE);
+    const converted = await encodeScaled(bmp, DOWNSCALE_TARGET_PIXELS, MAX_WEBP_SIDE, baseName, mayHaveAlpha);
+    return converted ? { file: converted } : { error: TOO_LARGE_HERE };
   } catch {
-    return { error: 'Unsupported image format' };
+    return { error: 'This browser cannot open this picture format' };
   }
+}
+
+// The sender calls this before the first upload of a file and keeps the answer in the row, so that a resume after
+// a stall or a reload sends the same bytes the server already holds (a converted copy has another length than the
+// original). One picture at a time: a decode holds the full pixels, and three at once killed the tab on a phone.
+// A file that was prepared before passes the sniff and comes back as it is, so a second call costs 64 KB.
+let prepChain = Promise.resolve();
+export function prepareChatImage(file) {
+  if (!IMAGE_EXTENSIONS.includes(extOf(file.name))) return Promise.resolve({ file });
+  const run = prepChain.then(() => prepareImage(file));
+  prepChain = run.catch(() => {});
+  return run;
 }
 
 // Prepares a profile picture pick client-side (#5): rejects empty/SVG/corrupt files with clear reasons and resizes
@@ -218,7 +268,7 @@ export async function prepareAvatarFile(file) {
       return { file };
     }
     const baseName = file.name.replace(/\.[^.]+$/, '') || 'avatar';
-    const scaled = await encodeScaledWebp(bmp, 1024 * 1024, 512, baseName);
+    const scaled = await encodeScaled(bmp, 1024 * 1024, 512, baseName, ['png', 'gif', 'webp', 'bmff-image'].includes(sniff.format));
     return scaled ? { file: scaled } : { error: 'Could not process this image' };
   } catch {
     if (sniff.format === 'tiff') return { file };
@@ -276,7 +326,7 @@ function tusReady() {
 
 function readableRefusal(response, fallback) {
   const status = response?.getStatus?.() ?? 0;
-  if (status === 413) return 'File chunk is larger than the reverse proxy allows (HTTP 413)';
+  if (status === 413) return 'The file is too large for this server';   // a proxy in front refused a 5 MB chunk: the admin's problem, not the person's
   const raw = response?.getBody?.()?.trim();
   if (!raw) return fallback;
   if (raw.startsWith('{')) {
@@ -294,11 +344,14 @@ const urlGone = status => status === 404 || status === 409 || status === 423;
 // full resumability across multi-second network drops, proper 202 polling, and exact OnBeforeCreate refusal text.
 export async function uploadOne(file, endpoint, metadata = {}, { uploadToken = null } = {}) {
   let resumeUrl = null;
-  const deadline = Date.now() + 30_000;
+  // 30 s without a byte ends the tries. The deadline moves with the progress: a 300 MB pack on a slow up-link
+  // takes minutes, and a fixed deadline from the start gave up on it after the first drop (review of PR 19).
+  let deadline = Date.now() + 30_000;
   for (let backoff = 1000; ; backoff = Math.min(backoff * 2, 5000)) {
     const { promise } = uploadFile(file, endpoint, {
       metadata, url: resumeUrl, uploadToken, rawError: true,
       onUrl: next => { resumeUrl = next; },
+      onProgress: () => { deadline = Date.now() + 30_000; },
     });
     const outcome = await promise;
     if (outcome.info) return outcome.info;
@@ -313,7 +366,6 @@ export async function uploadOne(file, endpoint, metadata = {}, { uploadToken = n
 export function uploadFile(file, endpoint, { metadata = {}, url = null, uploadToken = null, rawError = false, onUrl = () => {}, onProgress = () => {} } = {}) {
   let over = false, settle = null, current = null;
   let fresh = false;   // one upload from zero after an unusable URL; a second unusable URL is a wait, never a loop
-  let sendFile = file;
   const promise = new Promise(resolve => { settle = resolve; });
   const finish = outcome => { if (!over) { over = true; settle(outcome); } };
   const refusal = reason => ({ error: rawError ? reason : `"${file.name}" — ${reason}` });
@@ -336,12 +388,12 @@ export function uploadFile(file, endpoint, { metadata = {}, url = null, uploadTo
     const target = from || endpoint;
     const cross = isCrossOrigin(target);
     const headers = cross && uploadToken ? { 'X-Upload-Auth': uploadToken } : {};
-    const u = current = new tus.Upload(sendFile, {
+    const u = current = new tus.Upload(file, {
       endpoint: from ? null : endpoint, uploadUrl: from,
       chunkSize: 5 * 1024 * 1024, retryDelays: [0, 1000, 3000, 5000],
       headers,
       storeFingerprintForResuming: false,
-      metadata: { filename: sendFile.name, filetype: sendFile.type, ...metadata },
+      metadata: { filename: file.name, filetype: file.type, ...metadata },
       // Post-Cloudflare-test cleanup: cross-origin withCredentials + X-Upload-Auth can be removed with ServerConfig.UploadUrl (#19).
       onBeforeRequest: req => {
         if (cross) {
@@ -356,7 +408,7 @@ export function uploadFile(file, endpoint, { metadata = {}, url = null, uploadTo
         return !status || (status >= 500 && status < 600);
       },
       onUploadUrlAvailable: () => {
-        u.options.endpoint = null;
+        u.options.endpoint = null;   // a retry inside tus-js-client goes on at the URL; with the endpoint still set it would create a second upload from zero
         onUrl(u.url);
       },
       onProgress: bytes => { if (!over) onProgress(bytes); },
@@ -380,25 +432,14 @@ export function uploadFile(file, endpoint, { metadata = {}, url = null, uploadTo
       },
       onSuccess: async () => {
         if (over) return;
-        onProgress(sendFile.size);
+        onProgress(file.size);
         finish(await result(u.url) ?? refusal('server processing timeout'));
       },
     });
     u.start();
   };
 
-  (async () => {
-    try { await tusReady(); }
-    catch { finish({ retry: true }); return; }
-    if (over) return;
-    if (!url && !metadata.kind && IMAGE_EXTENSIONS.includes(extOf(file.name))) {
-      const prep = await prepareChatImage(file);
-      if (over) return;
-      if (prep.error) { finish(refusal(prep.error)); return; }
-      sendFile = prep.file;
-    }
-    if (!over) attempt(url);
-  })();
+  tusReady().then(() => { if (!over) attempt(url); }, () => finish({ retry: true }));
 
   return {
     promise,
