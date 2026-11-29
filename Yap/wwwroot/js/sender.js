@@ -47,10 +47,15 @@ function clearPause() {
 // A row names its conversation like the snapshots do: a room by its id, a direct message by its partner. A
 // direct message that was never opened on the device has no channel id until the server answers (OF-08).
 function rowsOf(key) { return queue.filter(r => keyOf(r) === key); }
+// Whether the disk holds the row. In Private Browsing, or with a full IndexedDB, db.put resolves null, and the row
+// lives in this tab's memory only: ready() keeps it, where it forgets a row that another tab removed from disk.
+// A later save that fails leaves the flag: the disk still holds the older copy, and the row follows the disk.
+function noteSaved(row, ok) {
+  if (ok) row.savedOnDisk = true;
+  else row.savedOnDisk ??= false;
+}
 function publish(row, detail) {
-  // Track whether IndexedDB actually persisted the row (#20): on Private Browsing or QuotaExceededError db.put
-  // resolves null, and ready() must keep in-memory rows alive instead of mistaking their absence for tab deletion.
-  if (row) outbox.save(row).then(ok => { row.savedOnDisk = Boolean(ok); if (ok) outbox.announce(); });
+  if (row) outbox.save(row).then(ok => { noteSaved(row, ok); if (ok) outbox.announce(); });
   setPending(state.open ? rowsOf(keyOf(state.open)) : [], detail);
 }
 
@@ -165,20 +170,18 @@ export function retry(row) {
   clearPause(); pauseDelay = 5000;
   // The parts go to disk before the row: the tab that sends reads both at the announce, and a row that is no
   // longer failed beside parts that still are would fail again at once.
-  (row.parts ? saveParts(row) : Promise.resolve()).then(() => outbox.save(row)).then(ok => { row.savedOnDisk = Boolean(ok); if (ok) outbox.announce(); });
+  (row.parts ? saveParts(row) : Promise.resolve()).then(() => outbox.save(row)).then(ok => { noteSaved(row, ok); if (ok) outbox.announce(); });
   publish();
   flush();
 }
 
-// Edit on a pending text row acts on the device (MR-72). On a failed row whose failure came from refused attachments,
-// editing the caption drops the doomed files and sends the updated text instead of re-uploading them (#8).
+// Edit on a pending text row acts on the device (MR-72). On a failed row it is also a Retry. The files stay: a
+// failure that a Retry can mend (the poll ended, a proxy limit the admin then raised) must not lose them on a typo
+// fix. Only the explicit "Send without file" drops them (dropFailedFiles).
 export function edit(row, text) {
   row.text = text;
-  if (row.failed) {
-    if (!row.voice && row.parts?.some(p => p.state === 'failed') && (text.trim() || row.gifs.length || row.parts.some(p => p.info)))
-      dropFailedParts(row);
-    retry(row);
-  } else publish(row);
+  if (row.failed) retry(row);
+  else publish(row);
 }
 
 function fail(row, reason) {
@@ -284,24 +287,44 @@ function pump() {
   }
 }
 
+// The job of a part: the picture is prepared first (upload.js prepareChatImage: a copy under 50 MP, or a WebP for a
+// HEIC), then the file goes to the server. A prepared copy replaces the file in the row and goes to disk, so a resume
+// after a stall or a reload sends the bytes the server holds, and the bar divides by the right size. A copy made
+// while the server holds bytes of the original starts from zero: the two do not match.
 function start(row, part) {
-  // Post-Cloudflare-test cleanup: uploadUrl + uploadToken fallbacks can simplify to '/api/tus' once verified (ServerConfig.UploadUrl).
-  const job = upload.uploadFile(row.files[row.parts.indexOf(part)], state.config?.uploadUrl || '/api/tus', {
-    metadata: row.voice ? { kind: 'voice' } : {},   // the server transcodes a voice recording instead of sorting it by extension
-    url: part.url,
-    uploadToken: state.config?.uploadToken ?? null,
-    onUrl: url => {
-      if (part.job !== job || url === part.url) return;
-      part.url = url;
-      if (!url) part.sent = 0;   // the server lost the upload: the file goes from zero
-      saveParts(row);
-    },
-    onProgress: bytes => {   // none comes after an abort (upload.js), so this is still the part's job
-      if (bytes !== null) part.sent = bytes;
-      part.at = Date.now();
-      changed('upload', row);
-    },
-  });
+  const i = row.parts.indexOf(part);
+  let inner = null, over = false;
+  const job = { abort: discard => { over = true; inner?.abort(discard); } };
+  job.promise = (async () => {
+    const file = row.files[i];
+    const prep = await upload.prepareChatImage(file);
+    if (over) return { aborted: true };
+    if (prep.error) return { error: `"${file.name}" — ${prep.error}` };
+    if (prep.file !== file) {
+      row.files[i] = prep.file;
+      if (part.url) { part.url = null; part.sent = 0; }
+      await outbox.save(row);
+      if (over) return { aborted: true };
+    }
+    // Post-Cloudflare-test cleanup: uploadUrl + uploadToken fallbacks can simplify to '/api/tus' once verified (ServerConfig.UploadUrl).
+    inner = upload.uploadFile(row.files[i], state.config?.uploadUrl || '/api/tus', {
+      metadata: row.voice ? { kind: 'voice' } : {},   // the server transcodes a voice recording instead of sorting it by extension
+      url: part.url,
+      uploadToken: state.config?.uploadToken ?? null,
+      onUrl: url => {
+        if (part.job !== job || url === part.url) return;
+        part.url = url;
+        if (!url) part.sent = 0;   // the server lost the upload: the file goes from zero
+        saveParts(row);
+      },
+      onProgress: bytes => {   // none comes after an abort (upload.js), so this is still the part's job
+        if (bytes !== null) part.sent = bytes;
+        part.at = Date.now();
+        changed('upload', row);
+      },
+    });
+    return inner.promise;
+  })();
   Object.assign(part, { state: 'uploading', job, at: Date.now() });
   running.add(part);
   changed('upload', row);
@@ -332,8 +355,10 @@ function ended(row, part, outcome) {
   flush();   // the slot goes to the next file, and a row whose last file this was is posted
 }
 
-// The rows on disk become the rows in memory (OF-08): a reload, or a change in another tab. A row this tab
-// is uploading or could not persist to IndexedDB (#20) keeps its in-memory state; a row older than a day is failed (OF-11).
+// The rows on disk become the rows in memory (OF-08): a reload, or a change in another tab. A row this tab is
+// uploading keeps its in-memory state; a row the disk never took stays (noteSaved); a row older than a day is
+// failed (OF-11). A row that was on disk and is gone was removed in another tab: its upload stops and nothing is
+// sent (IB-34), also when this tab is mid-upload.
 function ready() {
   loaded ??= outbox.loadAll().then(async rows => {
     const saved = await Promise.all(rows.map(r => r.files?.length ? outbox.loadUploads(r) : null));
@@ -351,8 +376,8 @@ function ready() {
     });
     for (const old of queue) {
       if (next.some(r => r.clientId === old.clientId)) continue;
-      if (old.savedOnDisk !== true || old.parts?.some(p => p.job)) next.push(old);   // memory-only or actively uploading here (#20)
-      else { stop(old, true); forget(old); }                                          // another tab removed a persisted row
+      if (old.savedOnDisk !== true) next.push(old);   // the disk never took it: this tab is the only copy
+      else { stop(old, true); forget(old); }          // another tab removed it
     }
     queue = next.sort((a, b) => a.queuedAt - b.queuedAt);
     publish();

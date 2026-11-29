@@ -1,0 +1,6 @@
+Change: A pending message that is cancelled or removed in one tab stops its upload in every tab and is never sent. An Edit of a failed message with a caption keeps its files; only "Send without file" drops them.
+Preconditions: A signed-in user with two tabs of the same room open. A slow up-link (throttle to about 200 kB/s) and a picture of a few MB.
+User Flow: In tab 1 send a message with the picture. While the row is pending, in tab 2 open the row's More menu and tap Remove (or Cancel upload). Wait 30 s.
+Expected Result: The message appears in neither tab. The server has no new message in the room after a reload.
+Edge Cases: Edit a failed message that has a caption and a refused picture, fix a typo and save. The row retries with the picture still shown. The "Send without file" button on the same row sends the caption alone.
+Bug Repro: Before the fix, the Remove in tab 2 left the upload in tab 1 alive, and tab 1 posted the message when the upload ended.

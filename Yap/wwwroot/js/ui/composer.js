@@ -10,7 +10,7 @@ import { inline, pick } from '../render/text.js';
 import * as hub from '../hub.js';
 import * as overlays from './overlays.js';
 import * as sender from '../sender.js';
-import { check as checkFiles, keepMimeTypesOnAndroid } from '../upload.js';
+import { check as checkFiles, fitAcceptToDevice, isSupported, needsDecodeTest, canDecode } from '../upload.js';
 import { EmojiPicker } from './emoji-picker.js';
 import { setReplyTarget } from './message.js';
 import { GifPicker } from './gif-picker.js';
@@ -43,7 +43,7 @@ export function Composer(root) {
   const container = box.querySelector('.message-input-container');
   const area = box.querySelector('.message-input');
   const fileInput = box.querySelector('input[type=file]');
-  keepMimeTypesOnAndroid(fileInput);   // the gallery entry of the Android chooser depends on it
+  fitAcceptToDevice(fileInput);   // the gallery entry of the Android chooser and the JPEG of an iPhone photo depend on it
   const tray = box.querySelector('.attachment-tray');
   const sendButton = box.querySelector('.send-button');
   const replyBar = box.querySelector('.reply-bar');
@@ -152,8 +152,10 @@ export function Composer(root) {
     e.preventDefault();
     send();
   });
-  area.addEventListener('paste', e => {                                                    // IB-15, #21, #23
-    const picked = [...(e.clipboardData?.items ?? [])].filter(i => i.kind === 'file').map(i => i.getAsFile()).filter(Boolean);
+  // A pasted picture or video goes to the tray; a pasted file of another kind is ignored, and the paste goes on as
+  // text (IB-15). The kind comes from the name or the type: a pasted screenshot has no name, a pasted .mkv no type.
+  area.addEventListener('paste', e => {
+    const picked = [...(e.clipboardData?.items ?? [])].filter(i => i.kind === 'file').map(i => i.getAsFile()).filter(f => f && isSupported(f));
     if (!picked.length) return;
     e.preventDefault();
     addFiles(picked);
@@ -283,7 +285,8 @@ export function Composer(root) {
     job.done.then(result => {
       if (recording === job) { recording = null; delete container.dataset.recording; }
       if (!result) return;
-      if (result.durationMs < 1000 || !result.blob?.size) { overlays.reason(container, 'Too short'); return; }   // a tap and a tap again, or an empty iOS Safari blob (IB-69, #6)
+      if (result.durationMs < 1000) { overlays.reason(container, 'Too short'); return; }                   // a tap and a tap again (IB-69)
+      if (!result.blob?.size) { overlays.reason(container, 'Recording failed, try again'); return; }         // iOS Safari gives an empty blob at times: the person has to know the recording is lost
       sendVoice(result);
     });
   }
@@ -300,8 +303,9 @@ export function Composer(root) {
     sender.queueMessage({ ...target, replyToId: reply?.id ?? null, files: [file], voice: { durationMs, peaks } });
   }
 
-  // Without a connection the send goes to the outbox on disk, which holds 25 MB per message (IB-64, OF-09).
-  const needsConnection = blobs => state.connection !== 'connected' && blobs.reduce((s, f) => s + f.size, 0) > 25 * 1024 * 1024;
+  // Without a connection the send goes to the outbox on disk, which holds 25 MB per message (IB-64, OF-09). The
+  // device's own network state decides, not the socket: a SignalR reconnect of a few seconds dropped a pick (PR 19).
+  const needsConnection = blobs => !navigator.onLine && blobs.reduce((s, f) => s + f.size, 0) > 25 * 1024 * 1024;
 
   function openTray() {
     if (key && !trays.has(key)) trays.set(key, []);
@@ -309,15 +313,22 @@ export function Composer(root) {
     renderTray();
   }
 
-  // A pick, a drop or a paste lands in the tray; nothing is uploaded before Send (IB-33).
-  // Connection state is checked only on send(), not here, so a brief SignalR reconnect never discards picked files (#25).
-  function addFiles(picked) {
+  // A pick, a drop or a paste lands in the tray; nothing is uploaded before Send (IB-33). A HEIC or TIFF is tried
+  // in the browser's decoder first: Chrome and Firefox do not open them, and a square that cannot draw and fails
+  // after Send is worse than a line in the pick dialog (IB-35).
+  async function addFiles(picked) {
     if (!key) return;
     const maxMB = state.config?.maxUploadMB ?? 100;
     const { accepted, refused } = checkFiles(picked, maxMB, files.length);
-    if (refused.length) warn(accepted.length ? `${accepted.length} of ${picked.length} files added` : 'No file added', refused.join('\n'));   // IB-35
-    if (!accepted.length) return;
-    files.push(...accepted.map(file => ({ file, url: URL.createObjectURL(file) })));
+    const openable = [];
+    for (const file of accepted) {
+      if (needsDecodeTest(file) && !await canDecode(file)) refused.push(`"${file.name}" — this browser cannot open this picture format`);
+      else openable.push(file);
+    }
+    if (needsConnection([...files.map(f => f.file), ...openable])) { overlays.reason(container, 'Needs a connection'); return; }   // IB-64
+    if (refused.length) warn(openable.length ? `${openable.length} of ${picked.length} files added` : 'No file added', refused.join('\n'));   // IB-35
+    if (!openable.length) return;
+    files.push(...openable.map(file => ({ file, url: URL.createObjectURL(file) })));
     renderTray();
   }
 
@@ -353,7 +364,7 @@ export function Composer(root) {
   container.addEventListener('dragover', e => { if (isFileDrag(e)) e.preventDefault(); });
   container.addEventListener('drop', e => {
     e.preventDefault(); dragDepth = 0; delete container.dataset.dragging;
-    const picked = [...(e.dataTransfer?.files ?? [])];
+    const picked = [...(e.dataTransfer?.files ?? [])].filter(isSupported);   // a dropped file of another kind is ignored (IB-31)
     if (picked.length) addFiles(picked);
   });
   document.addEventListener('dragover', e => e.preventDefault(), { signal });

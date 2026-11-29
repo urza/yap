@@ -7,7 +7,7 @@ import { state, on } from '../store.js';
 import { api } from '../api.js';
 import { clone, el, replace, classes } from '../render/dom.js';
 import * as overlays from './overlays.js';
-import { uploadOne } from '../upload.js';
+import { uploadOne, fitAcceptToDevice } from '../upload.js';
 
 const FIRST = { user: 6, server: 28 };   // cards shown first (ST-24, AD-22)
 const BATCH = 24;
@@ -23,6 +23,7 @@ export function GifLibrary(host, { server = false } = {}) {
   const more = root.querySelector('.show-more');
   const strips = root.querySelector('.gif-lib-strips');
   const filesInput = root.querySelector('.files'), packInput = root.querySelector('.pack');
+  fitAcceptToDevice(filesInput);   // the gallery entry of the Android chooser depends on it
   const addLabel = root.querySelector('.add'), importLabel = root.querySelector('.import'), exportLink = root.querySelector('.export');
   exportLink.href = server ? '/api/admin/gifs/export' : '/api/gifs/export';
 
@@ -208,13 +209,20 @@ export function GifLibrary(host, { server = false } = {}) {
     try {
       const info = await uploadOne(file, state.config?.uploadUrl || '/api/tus', { kind: 'gif-pack', target: server ? 'server' : 'user' }, { uploadToken: state.config?.uploadToken ?? null });
       if (info.type === 'error') { strip.remove(); notice(info.error ?? 'import failed — the zip could not be read', 'error'); }
-      else importStrip = { id: info.importId, strip };
+      else {
+        importStrip = { id: info.importId, strip };
+        // The id comes with a poll of the upload's result, up to a second after the import started. A small or a
+        // corrupt zip is done before that, and its last event waits here; without it the strip said "Importing…" for ever.
+        const early = earlyImports.get(info.importId);
+        earlyImports.clear();
+        if (early) showImport(early);
+      }
     } catch (e) { strip.remove(); notice(e?.message || 'import failed — the zip could not be read', 'error'); }
     setBusy(false);
   });
   let importStrip = null;
-  const offImport = on('gifImport', p => {
-    if (!importStrip || p.importId !== importStrip.id) return;
+  const earlyImports = new Map();   // the last event per import id that came before uploadOne returned the id
+  function showImport(p) {
     const text = importStrip.strip.querySelector('span');
     if (!p.completed) { text.textContent = `Importing… ${p.done} of ${p.total}${p.skippedOrFailed ? ` (${p.skippedOrFailed} skipped)` : ''}`; return; }
     importStrip.strip.classList.add(p.error ? 'error' : 'done');
@@ -222,6 +230,10 @@ export function GifLibrary(host, { server = false } = {}) {
     importStrip.strip.append(el('button', { class: 'gif-lib-strip-dismiss', type: 'button', onclick: () => importStrip?.strip.remove() }, '✕'));
     importStrip = null;
     load();
+  }
+  const offImport = on('gifImport', p => {
+    if (!importStrip || p.importId !== importStrip.id) { earlyImports.set(p.importId, p); return; }
+    showImport(p);
   });
 
   function setBusy(value) {

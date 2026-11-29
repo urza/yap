@@ -17,7 +17,7 @@ import { setTitle } from '../notify.js';
 import { deviceId } from '../hub.js';
 import { confirm } from '../ui/confirm.js';
 import { mountDebugInfo } from './settings-debug.js';
-import { prepareAvatarFile, keepMimeTypesOnAndroid } from '../upload.js';
+import { prepareAvatarFile, fitAcceptToDevice } from '../upload.js';
 
 const FONT_SIZES = [14, 15, 16, 17, 18, 20];   // ST-10
 // The icons of this page: the name of the drawing in the icon set (index.html, t-icons) and the attributes of the use.
@@ -63,7 +63,7 @@ export function mount(root, route) {
   const drawPicture = () => { uploadLabel.textContent = state.user.avatarUrl ? 'Change Picture' : 'Upload Picture'; removePicture.hidden = !state.user.avatarUrl; drawAvatar(); };
   drawPicture();
   let avatarSeq = 0;
-  keepMimeTypesOnAndroid($('#profile-upload'));   // the gallery entry of the Android chooser depends on it
+  fitAcceptToDevice($('#profile-upload'));   // the gallery entry of the Android chooser and the JPEG of an iPhone photo depend on it
   $('#profile-upload').addEventListener('change', async e => {
     const file = e.target.files?.[0]; e.target.value = '';
     if (!file) return;
