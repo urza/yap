@@ -122,17 +122,17 @@ public static class TusEndpoints
                         if (kind == "voice")
                         {
                             // The recording cannot be served as it is (VoiceService), so without ffmpeg the upload is doomed.
-                            if (!VoiceService.IsAvailable) eventContext.FailRequest("Voice messages are unavailable on this server (ffmpeg missing)");
+                            if (!VoiceService.IsAvailable) eventContext.FailRequest("Voice messages are not available on this server");
                             return Task.CompletedTask;
                         }
                         if (kind is not ("gif" or "gif-pack") && target == null)
                             return Task.CompletedTask; // plain chat upload
 
-                        // Without ffmpeg, .gif/.webp still import (copied as-is) — only video
-                        // conversion is off. Packs pass too; video entries inside just get skipped.
+                        // Without ffmpeg, .gif/.webp still import (copied as-is), only the video conversion is off.
+                        // Packs pass too; the video entries inside are skipped.
                         if (!GifFfmpegHelper.IsAvailable && kind == "gif" && extension is not (".gif" or ".webp"))
                         {
-                            eventContext.FailRequest("Video conversion is unavailable on this server (ffmpeg missing) — only .gif/.webp files can be imported");
+                            eventContext.FailRequest("This server can import only GIF and WebP files");
                             return Task.CompletedTask;
                         }
 
@@ -274,7 +274,7 @@ public static class TusEndpoints
                                 if (await ImageService.OverMaxPixelsAsync(tusFilePath) is { } size)
                                 {
                                     logger.LogWarning("Upload refused, {Width} x {Height} pixels: {FileName}", size.Width, size.Height, originalFileName);
-                                    Refuse($"Picture has too many pixels ({size.Width} x {size.Height}, max {ImageService.MaxPixels / 1_000_000} megapixels)");
+                                    Refuse($"This picture is too large ({size.Width} x {size.Height} pixels). The limit is {ImageService.MaxPixels / 1_000_000} megapixels");
                                     return;
                                 }
 
@@ -336,10 +336,11 @@ public static class TusEndpoints
                                     }
                                 }
 
-                                // Without ffmpeg, non-.mp4 videos have no .mp4 counterpart at the URL MessageMapper serves (#14).
+                                // Without ffmpeg, a video that is not an .mp4 has no .mp4 at the URL MessageMapper serves.
                                 if (type == "video" && !VideoService.IsAvailable && extension != ".mp4")
                                 {
-                                    Refuse("Only MP4 videos are supported on this server (ffmpeg missing)");
+                                    logger.LogWarning("Upload refused, no ffmpeg for a {Extension} video: {FileName}", extension, originalFileName);
+                                    Refuse("This server can take only MP4 videos");
                                     return;
                                 }
 
@@ -352,10 +353,24 @@ public static class TusEndpoints
 
                                 var uploadsFolder = uploads.Root;
                                 Directory.CreateDirectory(uploadsFolder);
+                                // A TIFF is stored as a WebP. The row and the viewer open the original, and Chrome and Firefox
+                                // show no TIFF; a raw TIFF at a public URL was a broken picture for most people (IB-31).
+                                var fromTiff = type == "image" && extension is ".tiff" or ".tif";
+                                if (fromTiff) extension = ".webp";
                                 var uniqueFileName = $"{Guid.NewGuid()}{extension}";
                                 var filePath = Path.Combine(uploadsFolder, uniqueFileName);
 
-                                File.Move(tusFilePath, filePath);
+                                if (fromTiff)
+                                {
+                                    if (!await imageService.SaveAsWebpAsync(tusFilePath, filePath))
+                                    {
+                                        logger.LogWarning("Upload refused, the TIFF did not convert: {FileName}", originalFileName);
+                                        Refuse("Could not process this image");
+                                        return;
+                                    }
+                                    fileSize = new FileInfo(filePath).Length;
+                                }
+                                else File.Move(tusFilePath, filePath);
                                 DropTusFiles();
 
                                 logger.LogDebug("Tus upload complete: {FileName} ({Type}, {Size}KB)", uniqueFileName, type, fileSize / 1024);
@@ -416,7 +431,7 @@ public static class TusEndpoints
                                             Done(new { url = $"/uploads/{uniqueFileName}", type });
                                             return;
                                         }
-                                        if (timedOut) reason = "Could not process this video (timed out)";
+                                        if (timedOut) reason = "Could not process this video in time";
                                         logger.LogWarning("Upload refused, the video did not compress ({Reason}): {FileName}",
                                             timedOut ? "timeout" : "ffmpeg error", originalFileName);
                                     }

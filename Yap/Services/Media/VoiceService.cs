@@ -31,20 +31,29 @@ public sealed class VoiceService(ILogger<VoiceService> logger, GifFfmpegHelper f
     /// </summary>
     public async Task<(Result? Voice, string? Error)> TranscodeAsync(string sourcePath, string outputPath, CancellationToken ct = default)
     {
-        if (!IsAvailable) return (null, "Voice messages are unavailable on this server (ffmpeg missing)");
+        // The texts go to the person under the failed message (IB-71). They say what the person can do about it
+        // and name no tool: the startup log names ffmpeg (GifFfmpegHelper), and the warnings below carry the detail.
+        if (!IsAvailable) return (null, "Voice messages are not available on this server");
         if (!File.Exists(sourcePath) || new FileInfo(sourcePath).Length == 0)
             return (null, "Voice recording is empty");
 
         // -vn drops a video track a browser may have added; 48 kbps mono AAC is plenty for speech and makes a
         // minute about 360 KB. -t MaxSeconds trims recordings whose mobile JS timer drifted past 5:00 while
-        // backgrounded instead of deleting the whole note (#6). -map_metadata -1 strips container tags.
+        // backgrounded instead of deleting the whole note. -map_metadata -1 strips container tags.
         var args = $"-hide_banner -nostats -y -i \"{sourcePath}\" -t {MaxSeconds} -vn -map_metadata -1 " +
                    $"-ac 1 -ar 48000 -c:a aac -b:a 48k -movflags +faststart \"{outputPath}\"";
         var (exit, _, stderr) = await ffmpeg.LimitedAsync(() => ffmpeg.RunProcessAsync("ffmpeg", args, TranscodeTimeoutMs, ct), ct);
         if (exit != 0 || !File.Exists(outputPath))
         {
-            logger.LogWarning("Voice transcode failed for {Source} (exit={Exit}): {Stderr}", sourcePath, exit, GifFfmpegHelper.TruncateTail(stderr));
             GifFfmpegHelper.TryDelete(outputPath);
+            // A run the time limit stopped says nothing about the recording: a loaded server, not a bad file. Retry
+            // can mend it, so the text must not blame the recording.
+            if (exit == -1 && stderr == "Timeout")
+            {
+                logger.LogWarning("Voice transcode timed out after {Seconds}s for {Source}", TranscodeTimeoutMs / 1000, sourcePath);
+                return (null, "Could not process this voice message");
+            }
+            logger.LogWarning("Voice transcode failed for {Source} (exit={Exit}): {Stderr}", sourcePath, exit, GifFfmpegHelper.TruncateTail(stderr));
             return (null, "Voice recording contains no playable audio");
         }
 

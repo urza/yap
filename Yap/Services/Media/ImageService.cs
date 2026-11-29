@@ -122,6 +122,40 @@ public class ImageService
     }
 
     /// <summary>
+    /// The picture at <paramref name="sourcePath"/> as a WebP at <paramref name="webpPath"/>, oriented, one frame,
+    /// or false when the bytes do not decode or encode. For an upload in a format that browsers do not show (TIFF):
+    /// the file a person opens from the row must be a picture every browser shows. The copy is at most
+    /// <see cref="MaxThumbnailPixels"/>, for the reason given there: the encoder needs several times the memory of
+    /// the decode, and this is the one encode of a full picture. The device makes the same 16 MP of a picture it
+    /// has to redraw (upload.js).
+    /// </summary>
+    public async Task<bool> SaveAsWebpAsync(string sourcePath, string webpPath)
+    {
+        await Gate.WaitAsync();
+        try
+        {
+            var info = await Image.IdentifyAsync(sourcePath);
+            if (WithinMaxPixels(info) is not { } options) return false;   // the upload endpoint refuses these; this is the guard at the decode itself
+            using var image = await Image.LoadAsync(options, sourcePath);
+            image.Mutate(x => x.AutoOrient());
+            var scale = Math.Min(1, Math.Sqrt((double)MaxThumbnailPixels / Math.Max(1L, (long)image.Width * image.Height)));
+            var width = Math.Min(MaxWebpSide, (int)(image.Width * scale));
+            var height = Math.Min(MaxWebpSide, (int)(image.Height * scale));
+            if (width < image.Width || height < image.Height)
+                image.Mutate(x => x.Resize(new ResizeOptions { Size = new Size(width, height), Mode = ResizeMode.Max, Sampler = KnownResamplers.Lanczos3 }));
+            await image.SaveAsync(webpPath, WebpEncoder);
+            return new FileInfo(webpPath).Length > 0;
+        }
+        catch (Exception ex)
+        {
+            try { File.Delete(webpPath); } catch { }   // a half file at the final name would be served as the picture
+            Console.WriteLine($"Failed to convert {sourcePath} to WebP: {ex.Message}");
+            return false;
+        }
+        finally { Gate.Release(); }
+    }
+
+    /// <summary>
     /// Generates only the medium (800px) thumbnail for fast initial display.
     /// Returns false when the file cannot be decoded or encoded, so the upload endpoint never posts a 404 image.
     /// </summary>
@@ -284,12 +318,12 @@ public class ImageService
 
             ImageInfo info;
             try { info = await Image.IdentifyAsync(imageStream); }
-            catch (ImageFormatException) { return (null, "Unsupported or corrupted image format"); }
+            catch (ImageFormatException) { return (null, "This file is not a picture, or it is damaged"); }
 
             // Before the old picture goes: a file that is refused here leaves the person's picture as it is.
             // The stream of a form file can be read twice.
             if (WithinMaxPixels(info) is not { } options)
-                return (null, $"Picture has too many pixels ({info.Width} x {info.Height}, max {MaxPixels / 1_000_000} megapixels)");
+                return (null, $"This picture is too large ({info.Width} x {info.Height} pixels). The limit is {MaxPixels / 1_000_000} megapixels");
             imageStream.Position = 0;
 
             using var image = await Image.LoadAsync(options, imageStream);

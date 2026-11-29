@@ -204,7 +204,7 @@ This page specifies how one message appears in the conversation. A message shows
 
 **MR-70** While files upload, the pending message shows one thumbnail for each file with the state of that file, and "Cancel upload" ([IB-34](input-box.md#IB-34)). A pending voice message shows one progress bar. Cancel removes the pending message.
 
-**MR-71** When a message cannot be sent, it shows "Failed", the reason, "Retry" and "Remove". Remove deletes the message from this device only. A message that waited more than one day shows as failed.
+**MR-71** When a message cannot be sent, it shows "Failed", the reason, "Retry" and "Remove". A failed message with a refused file and a caption, a GIF or another uploaded file also shows "Send without file", which sends the message without the refused files ([IB-35](input-box.md#IB-35)). Remove deletes the message from this device only. A message that waited more than one day shows as failed.
 
 **MR-72** A pending text message offers Edit. Under More, it offers Copy Text and Remove. All three act on the device. A pending message offers no reactions and no Reply.
 

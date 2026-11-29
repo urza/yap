@@ -51,7 +51,7 @@ public static class AccountEndpoints
                 || Path.GetExtension(file.FileName).Equals(".svg", StringComparison.OrdinalIgnoreCase))
                 return Results.Problem("SVG images are not supported for profile pictures", statusCode: 400);
             if (!file.ContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase) && string.IsNullOrEmpty(Path.GetExtension(file.FileName)))
-                return Results.Problem("Unsupported image format", statusCode: 400);
+                return Results.Problem("This file is not a picture", statusCode: 400);
             var user = users.GetById(me.Id());
             if (user is null) return Results.Unauthorized();
             await using var stream = file.OpenReadStream();

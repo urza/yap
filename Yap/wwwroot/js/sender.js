@@ -3,11 +3,12 @@
 // the row a failed row with Retry and Remove (IB-26, MR-71). The rows live in memory and on disk
 // (offline/outbox.js), so a closed tab's messages go out from the next open one (OF-08, OF-10).
 //
-// Two things run, both driven by events, never by a timer (offline-design-notes.md). The uploads: the files of
-// the rows, oldest row first, a few at one time (SLOTS). The post loop: the oldest row that is ready, one POST at
-// a time. A row with files is ready when its last file is done, so a text sent after a video does not wait for
-// the video (IB-28). A network error stops both until a wake-up; a refusal marks the row failed. A Web Lock makes
-// one tab the sender: the other tabs show the rows, and upload and post nothing.
+// Two things run, both driven by events (offline-design-notes.md). The uploads: the files of the rows, oldest row
+// first, a few at one time (SLOTS). The post loop: the oldest row that is ready, one POST at a time. A row with
+// files is ready when its last file is done, so a text sent after a video does not wait for the video (IB-28). A
+// network error stops both until a wake-up; a refusal marks the row failed. One timer exists, the backoff in
+// `ended`: an upload that fails while SignalR stays connected gets no event, and without the timer it waited for
+// a reload. A Web Lock makes one tab the sender: the other tabs show the rows, and upload and post nothing.
 //
 // A wake-up during a run marks the run to go again when it ends. An upload whose socket died with the network
 // may never report (the phone's Wi-Fi went away mid-upload): a wake-up gives up an upload with no progress for a
@@ -32,8 +33,8 @@ let posting = false;
 let again = false;     // a wake-up came during a run
 const running = new Set();   // the parts whose file uploads now
 // Nobody answered an upload: no upload starts until a wake-up, a send or a Retry. Without this the end of that
-// upload would start the same file again at once, a retry loop every nine seconds against a server that is down,
-// which is the timer this design does not have.
+// upload would start the same file again at once, a retry loop every nine seconds against a server that is down.
+// The backoff timer (`ended`) is the one wake-up that comes by itself, with a growing wait.
 let paused = false;
 let pauseTimer = 0, pauseDelay = 5000;
 let holder = !navigator.locks;   // without Web Locks every tab posts; the server's clientId dedupe copes
@@ -331,8 +332,12 @@ function start(row, part) {
   job.promise.then(outcome => { if (part.job === job) ended(row, part, outcome); });   // not the part's job any more: halt() took it
 }
 
-// A file is done, refused, or nobody answered. When HTTP chunks fail while SignalR stays connected (#17), schedule one
-// self-clearing backoff wake-up so the upload recovers without turning sender.js into a continuous polling loop.
+// A file is done, refused, or nobody answered. The last case gets the one timer of this file. The upload chunks can
+// fail while SignalR stays connected (a proxy that refuses the chunks, a server that restarts behind a tunnel that
+// keeps the socket open): no `online` event and no reconnect comes then, and the outbox stayed paused until a reload.
+// One wake-up after 5 seconds, then 10, 20, up to 60 between tries; an answer from the server resets the wait.
+// Nothing of this is persisted, and no attempt counter: a reload starts at 5 seconds again, and a row waits as long
+// as it takes (offline-design-notes.md).
 function ended(row, part, outcome) {
   running.delete(part);
   part.job = null;
