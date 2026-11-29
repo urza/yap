@@ -1,6 +1,6 @@
 # First-Run Setup
 
-Status: DONE (2026-10-14)
+Status: DONE (2026-11-29)
 
 Do the tasks below one time in each new sandbox. Do them in order. When all tasks are complete:
 
@@ -19,6 +19,7 @@ Check if ".claude-memory" folder exists in this project. If not, create it. Your
 so a fresh checkout does not carry it over). Created an empty
 `.claude-memory/` folder. `.gitignore` already excludes it
 (`.claude-memory/*`), so no question for the user was needed.
+Re-run 2026-11-29: the folder was present with its memories. No change.
 
 ## Task 2 - Prompt spellcheck
 
@@ -80,6 +81,7 @@ Wrote `ignore-case true` to `~/.aspell.conf`. Also re-applied the Czech+English
 dictionary merge from `aspell-spellcheck.md`, because one aspell run reads one
 language only. Test `printf 'ahoj česky hello english qqqzz' | aspell list --lang=cs`
 prints only `qqqzz`. The underline appears after a session restart.
+Re-run 2026-11-29 (new sandbox): the same steps again. The test prints only `qqqzz`.
 
 ## Task 3 - Status line
 
@@ -90,6 +92,8 @@ Install the Claude Code CLI status line customization from `statusline.sh`. Read
 at `/d/PROJECTS/Yap`; an older sandbox had it at `Yap-r2`). jq is present.
 A test with a sample stdin snapshot renders
 `Yap > Sonnet 5 (max) > 72% cntx` with the context part in yellow.
+Re-run 2026-11-29: the same setting again. The test renders
+`Yap > main > Opus 5.5 (max) > 72% cntx`, with the context part in yellow.
 
 ---
 
