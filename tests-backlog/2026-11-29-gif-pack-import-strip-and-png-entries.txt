@@ -1,0 +1,6 @@
+Change: The import strip of a GIF pack shows the end of the import also when the import ends within a second of the upload. A still .png inside a pack is skipped; an APNG imports.
+Preconditions: A signed-in user on the GIF library page. A zip with one small GIF and one still cover.png; a corrupt zip (a text file renamed to .zip).
+User Flow: Import the corrupt zip. Then import the small zip.
+Expected Result: The corrupt zip's strip turns to an error text with a dismiss button; it does not stay at "Importing…". The small zip's strip says "Imported 1 of 2 — 1 skipped", and the library shows the GIF and no entry for cover.png.
+Edge Cases: A zip with an APNG named frames.png imports it as an animated entry.
+Bug Repro: Before the fix, the corrupt zip's strip stayed at "Importing…" for ever, because the end event came before the page knew the import id.
