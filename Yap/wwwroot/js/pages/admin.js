@@ -1287,21 +1287,11 @@ function settings(host) {
       el('span', { class: 'section-count' }, 'Set in appsettings.json, per instance')),
     el('div', { class: 'howto-list' },
       proxyHost,
-      // Post-Cloudflare-test cleanup: remove this card once same-origin 5 MB TUS chunking is verified (ServerConfig.UploadUrl).
-      howto('Upload subdomain (tus)', s.uploadUrl, 'off — uploads use /api/tus on this domain', [
-        'Uploads that pass through the Cloudflare proxy hit its request size limit. A direct subdomain avoids that limit, so large files upload without errors.',
-        [
-          'Add a DNS record for upload.your-domain.com. Make it DNS-only (grey cloud). Point it at this server.',
-          "Give this server a trusted TLS certificate for that hostname (for example Let's Encrypt). Cloudflare origin certificates do not work here, because the browser connects directly.",
-          'Set ChatSettings:UploadUrl to https://upload.your-domain.com/api/tus and restart. In Docker, set the env var ChatSettings__UploadUrl instead.',
-        ],
-        'Leave the setting empty to upload through the main domain.',
-      ]),
       howto('IPv4 beacon', s.beaconUrl, 'off — dualstack clients show IPv6 only', [
         "A dualstack client connects over IPv6, so its IPv4 never reaches the server. The beacon makes the browser send one background request to an IPv4-only hostname. That request reveals the client's IPv4, and the Diagnostics sessions table then shows both addresses.",
         [
           'Add a DNS A record only (no AAAA) for ip4.your-domain.com. Make it DNS-only (grey cloud). Point it at this server.',
-          'Give this server a trusted TLS certificate for that hostname, same as for the upload subdomain.',
+          "Give this server a trusted TLS certificate for that hostname (for example Let's Encrypt). Cloudflare origin certificates do not work here, because the browser connects directly.",
           'Set ChatSettings:Ipv4BeaconUrl to https://ip4.your-domain.com and restart. In Docker, set the env var ChatSettings__Ipv4BeaconUrl instead.',
         ],
         'Leave the setting empty to disable. The value is display-only and never affects login decisions.',

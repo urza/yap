@@ -22,7 +22,7 @@ public sealed record RoomDto(Guid Id, string Name, bool IsLobby);
 public sealed record UserDto(string Username, bool IsAdmin, bool IsBot);
 public sealed record MeDto(Guid Id, string Username, bool IsAdmin);
 public sealed record LinkDto(string Code, string Url);
-public sealed record ClientConfigDto(string UploadUrl, int MaxUploadMB, bool LinkPreviews, bool MediaCaching);
+public sealed record ClientConfigDto(int MaxUploadMB, bool LinkPreviews, bool MediaCaching);
 public sealed record BootstrapDto(MeDto? User, ClientConfigDto? Config, List<RoomDto>? Rooms, List<UserDto>? Users, EmojiImages? EmojiImages);
 public sealed record Conversation(Guid ChannelId, List<MessageDto> Messages);
 public sealed record EmojiEntry(string Shortcode);

@@ -1,6 +1,5 @@
 using System.Net;
 using System.Security.Claims;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
@@ -28,7 +27,6 @@ public static class TusEndpoints
         { ".mp4", ".m4v", ".webm", ".mov", ".mkv" };
     // How Upload-Metadata is read. One value for tus and for GetMaxUploadBytes, so both see the same kind.
     private const MetadataParsingStrategy MetadataStrategy = MetadataParsingStrategy.AllowEmptyValues;
-    private const string UploadAuthHeader = "X-Upload-Auth";
 
     // One Upload-Metadata value as text, or null when the client sent no such key.
     private static string? Meta(Dictionary<string, Metadata> metadata, string key) =>
@@ -471,7 +469,7 @@ public static class TusEndpoints
                     }
                 }
             };
-        }).RequireCors("TusUpload");
+        });
 
         app.MapGet("/api/tus/info/{fileId}", async (string fileId, HttpContext httpContext, UserService userService) =>
         {
@@ -486,7 +484,7 @@ public static class TusEndpoints
                 return result.Length == 0 ? Results.StatusCode(StatusCodes.Status202Accepted) : Results.Text(result, "application/json");
             }
             catch (IOException) { return Results.NotFound(new { error = "File not found" }); }
-        }).AllowAnonymous().RequireCors("TusUpload");
+        });
     }
 
     private static void WriteResultAtomically(string resultPath, object payload)
@@ -497,44 +495,12 @@ public static class TusEndpoints
         File.Move(tmpPath, resultPath, overwrite: true);
     }
 
-    /// <summary>
-    /// Mints a domain-separated upload credential for cross-origin <c>ChatSettings:UploadUrl</c> deployments (#19),
-    /// where browsers block host-only <c>SameSite=Lax</c> cookies across origins/eTLDs while keeping <see cref="AuthCookie"/>
-    /// immutable. Revokes automatically when <see cref="User.Token"/> rotates.
-    /// Post-Cloudflare-test cleanup: remove with <c>ServerConfig.UploadUrl</c>.
-    /// </summary>
-    // The token is readable by page scripts, which the HttpOnly cookie never was. The server has no key of its own,
-    // so the session token signs it, and the expiry inside the signed text bounds a stolen token to a day. The
-    // bootstrap after every connect (hub.js) carries a fresh one. After "Sign out other devices" the open tab's
-    // token is stale until its next connect; its uploads to UploadUrl get a 401 until then.
-    private static readonly TimeSpan UploadTokenLife = TimeSpan.FromHours(24);
-    public static string MintUploadToken(User user)
-    {
-        var expires = DateTimeOffset.UtcNow.Add(UploadTokenLife).ToUnixTimeSeconds();
-        return $"{user.Id:N}.{expires}.{Convert.ToHexStringLower(UploadTokenMac(user, expires))}";
-    }
-    private static byte[] UploadTokenMac(User user, long expires)
-        => SHA256.HashData(Encoding.UTF8.GetBytes($"yap-tus-upload-v2:{user.Id:N}:{expires}:{user.Token}"));
-
+    // The uploads and the info route come from the page's own origin, so the cookie is the only credential. The
+    // 5 MB chunks of the client pass a proxy's body limit (Cloudflare: 100 MB per request), verified in production
+    // on 2026-11-30 with a 150 MB file. Before that test the server also had a cross-origin upload host with its
+    // own token header; the git history before 2026-11-30 has it.
     private static User? ResolveUser(HttpContext http, UserService users)
-    {
-        if (http.User.IsSignedIn())
-            return users.GetById(http.User.Id());
-
-        // Fallback for cross-origin UploadUrl requests carrying X-Upload-Auth (#19).
-        if (!http.Request.Headers.TryGetValue(UploadAuthHeader, out var raw) || raw.Count == 0)
-            return null;
-        var parts = (raw[0] ?? "").Split('.');
-        if (parts.Length != 3 || !Guid.TryParseExact(parts[0], "N", out var userId) || !long.TryParse(parts[1], out var expires))
-            return null;
-        if (expires < DateTimeOffset.UtcNow.ToUnixTimeSeconds()) return null;
-        if (users.GetById(userId) is not { } user)
-            return null;
-        byte[] provided;
-        try { provided = Convert.FromHexString(parts[2]); }
-        catch { return null; }
-        return CryptographicOperations.FixedTimeEquals(provided, UploadTokenMac(user, expires)) ? user : null;
-    }
+        => http.User.IsSignedIn() ? users.GetById(http.User.Id()) : null;
 
     private static long GetMaxUploadBytes(HttpContext httpContext)
     {

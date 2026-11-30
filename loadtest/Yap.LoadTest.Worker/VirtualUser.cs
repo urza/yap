@@ -23,7 +23,6 @@ public sealed class VirtualUser(Context ctx, string username, string token, int 
     private Guid _homeRoom;
     private List<RoomDto> _rooms = [];
     private List<string> _peers = [];  // other test users, for DMs
-    private string _uploadBase = "";
     private DateTime _lastInputAt = DateTime.UtcNow;
     private DateTime _lastMarkReadAt = DateTime.MinValue;
     private int? _lastRttMs;
@@ -107,7 +106,6 @@ public sealed class VirtualUser(Context ctx, string username, string token, int 
         var bootstrap = ctx.Api.GetAsync<BootstrapDto>($"/api/bootstrap?connection={hub.ConnectionId}", token, ct);
         var b = await bootstrap ?? throw new InvalidOperationException("empty bootstrap");
         _rooms = b.Rooms ?? [];
-        _uploadBase = b.Config?.UploadUrl ?? "";
         _peers = (b.Users ?? []).Where(u => !u.IsBot && !u.IsAdmin && u.Username != username && u.Username.StartsWith(ctx.Prefix)).Select(u => u.Username).ToList();
         if (_homeRoom == Guid.Empty) _homeRoom = HomeRoom();
         if (_channel == Guid.Empty) _channel = _homeRoom;
@@ -298,7 +296,7 @@ public sealed class VirtualUser(Context ctx, string username, string token, int 
         try
         {
             var jpeg = Images.RandomJpeg(_rng);
-            var url = await ctx.Api.UploadImageAsync(token, jpeg, $"photo-{_rng.Next(100000)}.jpg", _uploadBase, ct);
+            var url = await ctx.Api.UploadImageAsync(token, jpeg, $"photo-{_rng.Next(100000)}.jpg", ct);
             ctx.Stats.Upload();
             if (pool.Count < Context.ImagePoolSize) pool.Add(url);
             return url;

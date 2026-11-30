@@ -70,9 +70,9 @@ public sealed class YapApi
     /// One image through tus, the way the browser does it: create, one PATCH with the whole body, then poll the
     /// info route until the thumbnails exist. Returns the /uploads/... URL to put in a message.
     /// </summary>
-    public async Task<string> UploadImageAsync(string token, byte[] jpeg, string filename, string uploadBase, CancellationToken ct)
+    public async Task<string> UploadImageAsync(string token, byte[] jpeg, string filename, CancellationToken ct)
     {
-        var endpoint = (string.IsNullOrEmpty(uploadBase) ? BaseUri.ToString().TrimEnd('/') : uploadBase.TrimEnd('/')) + "/api/tus";
+        var endpoint = BaseUri.ToString().TrimEnd('/') + "/api/tus";
         var create = Request(HttpMethod.Post, endpoint, token);
         create.Headers.Add("Tus-Resumable", "1.0.0");
         create.Headers.Add("Upload-Length", jpeg.Length.ToString());

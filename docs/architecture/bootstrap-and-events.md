@@ -57,7 +57,7 @@ api.MapGet("/bootstrap", (HttpContext http, ClaimsPrincipal principal, UserServi
 | Part | Service | Content |
 | --- | --- | --- |
 | `user` | UserService, AccessLinkService | the signed-in account: profile, theme, text size, time zone, locale, date format, chosen status, smart-login opt-out, has a passphrase, has a login link |
-| `config` | `ServerConfig`, PushNotificationService, PresenceService, GifService | project name, upload URL, upload size limit, beacon URL and a nonce, link previews on or off, media caching on or off, GIF provider, VAPID public key, build stamp, smart login allowed |
+| `config` | `ServerConfig`, PushNotificationService, PresenceService, GifService | project name, upload size limit, beacon URL and a nonce, link previews on or off, media caching on or off, GIF provider, VAPID public key, build stamp, smart login allowed |
 | `texts` | `ServerConfig` | every configured text list, with its fallback (GEN-12) |
 | `rooms` | ChatService | every room: id, name, description, sort order, admin only, history limit, since joined, is lobby (the room `/lobby` opens, SH-43) |
 | `users` | UserService | every account: username, display name, avatar, bio, location, creation date, is admin, is bot (SH-35) |
