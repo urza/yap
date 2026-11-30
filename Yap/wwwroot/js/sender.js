@@ -307,11 +307,9 @@ function start(row, part) {
       await outbox.save(row);
       if (over) return { aborted: true };
     }
-    // Post-Cloudflare-test cleanup: uploadUrl + uploadToken fallbacks can simplify to '/api/tus' once verified (ServerConfig.UploadUrl).
-    inner = upload.uploadFile(row.files[i], state.config?.uploadUrl || '/api/tus', {
+    inner = upload.uploadFile(row.files[i], '/api/tus', {
       metadata: row.voice ? { kind: 'voice' } : {},   // the server transcodes a voice recording instead of sorting it by extension
       url: part.url,
-      uploadToken: state.config?.uploadToken ?? null,
       onUrl: url => {
         if (part.job !== job || url === part.url) return;
         part.url = url;

@@ -31,7 +31,7 @@ What the client keeps across a reconnect: the view position, the draft, the pend
 {
   user:   { id, username, displayName, avatarUrl, isAdmin, theme, fontSize, timeZone, locale,
             dateFormat, status, smartLoginOptOut, hasPassphrase, hasLink, createdAt },
-  config: { projectName, uploadUrl, maxUploadMB, voiceMaxSeconds, beaconUrl, linkPreviews, mediaCaching,   // voiceMaxSeconds: the recorder's cap, 300 (IB-69)
+  config: { projectName, maxUploadMB, voiceMaxSeconds, beaconUrl, linkPreviews, mediaCaching,   // voiceMaxSeconds: the recorder's cap, 300 (IB-69)
             gifProvider: { name, configured, attributionImageUrl }, vapidPublicKey, buildStamp, smartLoginAllowed,
             themes: [ { id, name, previewBg, previewAccent, hasGradient } ] },
   texts:  { roomHeaders[], placeholders[], typingOne[], typingTwo[], typingMany[], peopleHeaders[],

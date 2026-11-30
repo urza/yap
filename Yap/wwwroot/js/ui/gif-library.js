@@ -184,7 +184,7 @@ export function GifLibrary(host, { server = false } = {}) {
       if (file.size === 0) { errors.push(`"${file.name}" — file is empty`); done++; continue; }
       if (file.size > maxMB * 1024 * 1024) { errors.push(`"${file.name}" — too large (${(file.size / 1024 / 1024).toFixed(0)} MB, max ${maxMB} MB)`); done++; continue; }
       try {
-        const info = await uploadOne(file, state.config?.uploadUrl || '/api/tus', { kind: 'gif', target: server ? 'server' : 'user', folder: folder || '' }, { uploadToken: state.config?.uploadToken ?? null });
+        const info = await uploadOne(file, '/api/tus', { kind: 'gif', target: server ? 'server' : 'user', folder: folder || '' });
         if (info.type === 'error') errors.push(`"${file.name}" — ${info.error ?? 'upload failed'}`);
       } catch (e) { errors.push(`"${file.name}" — ${e?.message || 'upload failed'}`); }
       done++;
@@ -207,7 +207,7 @@ export function GifLibrary(host, { server = false } = {}) {
     const strip = el('div', { class: 'gif-lib-strip' }, el('span', null, 'Importing…'));
     strips.append(strip);
     try {
-      const info = await uploadOne(file, state.config?.uploadUrl || '/api/tus', { kind: 'gif-pack', target: server ? 'server' : 'user' }, { uploadToken: state.config?.uploadToken ?? null });
+      const info = await uploadOne(file, '/api/tus', { kind: 'gif-pack', target: server ? 'server' : 'user' });
       if (info.type === 'error') { strip.remove(); notice(info.error ?? 'import failed — the zip could not be read', 'error'); }
       else {
         importStrip = { id: info.importId, strip };

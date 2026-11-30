@@ -134,7 +134,6 @@ builder.Services.AddSignalR().AddHubOptions<ChatHub>(o => o.AddFilter<HubLatency
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddResponseCompression(o => { o.EnableForHttps = true; o.Providers.Add<BrotliCompressionProvider>(); });
 builder.Services.AddProblemDetails();
-builder.Services.AddCors(TusUpload.Policy);                          // kept
 
 builder.Services.AddPersistence(builder.Configuration);             // DbContext factory and PersistenceWriter, only when enabled
 builder.Services.AddChat();                                          // ChatService, ChatTexts, LinkPreview, MediaCache, SystemBot
@@ -150,7 +149,6 @@ await app.Services.LoadStateAsync();                                 // the star
 
 app.UseExceptionHandler();                                           // ProblemDetails; no /Error page
 app.UseResponseCompression();
-app.UseCors();
 app.UseHttpsRedirection();
 app.UseBrandingOverrides();                                          // Data/branding/* ahead of wwwroot (kept)
 app.UseYapStaticFiles();                                             // /uploads, /emoji-packs, /custom-emojis, /welcome-content, /media-cache, /gif-cache (kept)

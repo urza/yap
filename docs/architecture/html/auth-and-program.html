@@ -176,7 +176,6 @@ builder.<span class="t">Services</span>.<span class="t">AddSignalR</span>().<spa
 builder.<span class="t">Services</span>.<span class="t">ConfigureHttpJsonOptions</span>(o =&gt; o.<span class="t">SerializerOptions</span>.<span class="t">Converters</span>.<span class="t">Add</span>(<span class="k">new</span> <span class="t">JsonStringEnumConverter</span>()));
 builder.<span class="t">Services</span>.<span class="t">AddResponseCompression</span>(o =&gt; { o.<span class="t">EnableForHttps</span> = <span class="k">true</span>; o.<span class="t">Providers</span>.<span class="t">Add</span>&lt;<span class="t">BrotliCompressionProvider</span>&gt;(); });
 builder.<span class="t">Services</span>.<span class="t">AddProblemDetails</span>();
-builder.<span class="t">Services</span>.<span class="t">AddCors</span>(<span class="t">TusUpload</span>.<span class="t">Policy</span>);                          <span class="c">// kept</span>
 
 builder.<span class="t">Services</span>.<span class="t">AddPersistence</span>(builder.<span class="t">Configuration</span>);             <span class="c">// DbContext factory and PersistenceWriter, only when enabled</span>
 builder.<span class="t">Services</span>.<span class="t">AddChat</span>();                                          <span class="c">// ChatService, ChatTexts, LinkPreview, MediaCache, SystemBot</span>
@@ -192,7 +191,6 @@ builder.<span class="t">Services</span>.<span class="t">AddHostedService</span>(
 
 app.<span class="t">UseExceptionHandler</span>();                                           <span class="c">// ProblemDetails; no /Error page</span>
 app.<span class="t">UseResponseCompression</span>();
-app.<span class="t">UseCors</span>();
 app.<span class="t">UseHttpsRedirection</span>();
 app.<span class="t">UseBrandingOverrides</span>();                                          <span class="c">// Data/branding/* ahead of wwwroot (kept)</span>
 app.<span class="t">UseYapStaticFiles</span>();                                             <span class="c">// /uploads, /emoji-packs, /custom-emojis, /welcome-content, /media-cache, /gif-cache (kept)</span>

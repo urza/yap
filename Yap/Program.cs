@@ -193,20 +193,6 @@ builder.Services.AddSingleton<CloudflareIps>();           // Cloudflare's ranges
 builder.Services.AddHostedService<CloudflareIpsRefresh>();
 builder.Services.AddHttpClient("Cloudflare", client => client.Timeout = TimeSpan.FromSeconds(15));
 
-// CORS for upload subdomain (tus uploads may come from a different origin).
-// Post-Cloudflare-test cleanup: remove TusUpload CORS policy once same-origin chunking is verified (see ServerConfig.UploadUrl).
-builder.Services.AddCors(options =>
-{
-    options.AddPolicy("TusUpload", policy =>
-    {
-        policy.SetIsOriginAllowed(_ => true) // Allow any origin (app serves both domains)
-              .AllowAnyHeader()
-              .AllowAnyMethod()
-              .AllowCredentials()
-              .WithExposedHeaders("Upload-Offset", "Upload-Length", "Tus-Resumable", "Location");
-    });
-});
-
 var app = builder.Build();
 
 // Fill memory from the database, in dependency order: users first (channels and links point at them),
@@ -268,7 +254,6 @@ if (!app.Environment.IsDevelopment())
     // The default HSTS value is 30 days. You may want to change this for production scenarios, see https://aka.ms/aspnetcore-hsts.
     app.UseHsts();
 }
-app.UseCors();
 app.UseHttpsRedirection();
 app.UseResponseCompression();
 

@@ -11,7 +11,7 @@ namespace Yap.Endpoints;
 /// Why: a dualstack browser prefers IPv6 (Happy Eyeballs), and one connection carries
 /// exactly one address family — the server can never learn the client's IPv4 from the
 /// hub connection itself. So chat.js fires one background no-cors GET at a hostname that has
-/// ONLY an A record (grey-cloud, like the tus upload subdomain). DNS forces that request
+/// ONLY an A record (grey-cloud). DNS forces that request
 /// over IPv4, and whatever address it arrives from is the client's public IPv4.
 ///
 /// Opt-in via ChatSettings:Ipv4BeaconUrl — when empty, the client never fires and this

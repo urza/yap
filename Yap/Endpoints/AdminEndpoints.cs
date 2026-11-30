@@ -156,7 +156,6 @@ public static class AdminEndpoints
             mediaCachingAvailable = MediaCacheService.IsAvailable,   // AD-12: the switch is disabled without yt-dlp
             gifRating = gifSettings.KlipyRating,
             gifProviderConfigured = gifs.IsConfigured,
-            uploadUrl = config.UploadUrl,
             beaconUrl = config.Ipv4BeaconUrl,
             persistence = writer.Enabled,                            // AD-03
             pending = gate.GetPendingUsers().Select(p => new PendingDto(p.Username, p.RequestedAt)).ToList(),

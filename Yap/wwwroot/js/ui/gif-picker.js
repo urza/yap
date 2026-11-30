@@ -316,8 +316,7 @@ export function GifPicker({ onSend, onUpload, onWarn }) {
     const send = onUpload();   // before the wait: the person may open another conversation during the upload
     setUploading(true);
     try {
-      // Post-Cloudflare-test cleanup: uploadUrl + uploadToken fallbacks simplify to '/api/tus' once verified (ServerConfig.UploadUrl).
-      const info = await uploadOne(file, state.config?.uploadUrl || '/api/tus', { kind: 'gif', target: 'user', folder: '' }, { uploadToken: state.config?.uploadToken ?? null });
+      const info = await uploadOne(file, '/api/tus', { kind: 'gif', target: 'user', folder: '' });
       if (info.type === 'error') { onWarn("Couldn't send GIF", info.error ?? 'Upload failed'); return; }
       if (info.type !== 'gif') { onWarn("Couldn't send GIF", 'Could not process this file as a GIF'); return; }
       send({ entryId: info.gifEntryId, preview: null, isImage: true, width: info.width, height: info.height, searchText: null });   // PK-41

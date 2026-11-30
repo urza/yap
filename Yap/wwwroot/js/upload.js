@@ -286,13 +286,6 @@ export async function prepareAvatarFile(file) {
 // of 30 polls the client refused a file that the server was about to finish. The server stops the compression after
 // 15 minutes (VideoService.cs). WORK_MS is above that, as the end for a server that answers 202 and never finishes.
 const WORK_MS = 17 * 60 * 1000;
-// The uploads can go to another origin than the page (ServerConfig.UploadUrl, a host in front of Cloudflare's
-// 100 MB body limit). A request there carries the upload token instead of the cookie, which a cross-site request
-// does not send (TusEndpoints.cs). Both go when the Cloudflare test is done, see the note at onBeforeRequest.
-function isCrossOrigin(targetUrl) {
-  try { return new URL(targetUrl, location.origin).origin !== location.origin; }
-  catch { return false; }
-}
 // Answers that mean "try again later", not "refused": the answers of a proxy for a server that is away (`away`), a
 // 408 (the proxy closed a slow request) and a 429 (rate limit).
 const transientStatus = status => away(status) || status === 408 || status === 429;
@@ -306,18 +299,16 @@ const transientStatus = status => away(status) || status === 408 || status === 4
 // A 202 does not use up an attempt. After a 202, a poll that nobody answers does not use one up either, 45 times
 // over: a proxy that restarts in the middle of a 10-minute encode made the client refuse a video the server then
 // finished. The allowance comes back with every 202.
-async function info(uploadUrl, attempts = 30, tick = () => {}, uploadToken = null) {
+async function info(uploadUrl, attempts = 30, tick = () => {}) {
   const base = uploadUrl.slice(0, uploadUrl.lastIndexOf('/'));
   const id = uploadUrl.split('/').pop();
-  const cross = isCrossOrigin(base);
-  const headers = cross && uploadToken ? { 'X-Upload-Auth': uploadToken } : undefined;
   const workEnd = Date.now() + WORK_MS;
   let saw202 = false, outageAllowance = 45, lastReached = false;
   for (let attempt = 0; attempt < attempts;) {
     let atWork = false;
     lastReached = false;
     try {
-      const res = await fetch(`${base}/info/${id}`, { credentials: cross ? 'include' : 'same-origin', headers });
+      const res = await fetch(`${base}/info/${id}`, { credentials: 'same-origin' });
       if (!transientStatus(res.status)) lastReached = true;
       if (res.status === 200) return { info: await res.json(), reached: true };
       if (res.status === 404) return { info: null, reached: true };
@@ -373,14 +364,14 @@ const urlGone = status => status === 404 || status === 409 || status === 423;
 // One file with metadata for the GIF picker and the GIF library (kind, target, folder). Resolves to the server's
 // info object, or to an error object with the server's reason. Built on uploadFile, so a drop of the network for a
 // few seconds goes on from the server's bytes, and the wait for the result is the same 202 poll as in the chat.
-export async function uploadOne(file, endpoint, metadata = {}, { uploadToken = null } = {}) {
+export async function uploadOne(file, endpoint, metadata = {}) {
   let resumeUrl = null;
   // 30 s without a byte ends the tries. The deadline moves with the progress: a 300 MB pack on a slow up-link
   // takes minutes, and a fixed deadline from the start gave up on it after the first drop (review of PR 19).
   let deadline = Date.now() + 30_000;
   for (let backoff = 1000; ; backoff = Math.min(backoff * 2, 5000)) {
     const { promise } = uploadFile(file, endpoint, {
-      metadata, url: resumeUrl, uploadToken, rawError: true,
+      metadata, url: resumeUrl, rawError: true,
       onUrl: next => { resumeUrl = next; },
       onProgress: () => { deadline = Date.now() + 30_000; },
     });
@@ -403,9 +394,9 @@ export async function uploadOne(file, endpoint, metadata = {}, { uploadToken = n
 // `url` is the upload URL of an earlier try, kept by the sender: the upload goes on from the bytes the server has.
 // onUrl(url) tells the sender the URL to keep, and onUrl(null) that the kept one is of no use. onProgress(bytes)
 // is the progress and also the sign of life for the sender's stall check; the polls for the result call it with
-// null: no new byte, but somebody is still at work. `uploadToken` goes with a cross-origin endpoint (isCrossOrigin).
+// null: no new byte, but somebody is still at work.
 // abort(true) deletes the upload on the server (Cancel, IB-34); abort(false) keeps it for the next try.
-export function uploadFile(file, endpoint, { metadata = {}, url = null, uploadToken = null, rawError = false, onUrl = () => {}, onProgress = () => {} } = {}) {
+export function uploadFile(file, endpoint, { metadata = {}, url = null, rawError = false, onUrl = () => {}, onProgress = () => {} } = {}) {
   let over = false, settle = null, current = null;
   let fresh = false;   // one upload from zero after an unusable URL; a second unusable URL is a wait, never a loop
   const promise = new Promise(resolve => { settle = resolve; });
@@ -414,7 +405,7 @@ export function uploadFile(file, endpoint, { metadata = {}, url = null, uploadTo
 
   // The server processes the file after its last byte; the result appears when it is done.
   const result = async at => {
-    const { info: got, reached } = await info(at, 30, () => { if (!over) onProgress(null); }, uploadToken);
+    const { info: got, reached } = await info(at, 30, () => { if (!over) onProgress(null); });
     if (got?.type === 'error') return refusal(got.error ?? 'Upload failed');   // the server took the file and refused it (a voice message it could not transcode)
     if (got) return { info: got };
     return reached ? null : { retry: true };   // null: the server answers and has no result (it does not know the upload, or it never finished the file)
@@ -428,24 +419,11 @@ export function uploadFile(file, endpoint, { metadata = {}, url = null, uploadTo
   };
 
   const attempt = from => {
-    const target = from || endpoint;
-    const cross = isCrossOrigin(target);
-    const headers = cross && uploadToken ? { 'X-Upload-Auth': uploadToken } : {};
     const u = current = new tus.Upload(file, {
       endpoint: from ? null : endpoint, uploadUrl: from,
       chunkSize: 5 * 1024 * 1024, retryDelays: [0, 1000, 3000, 5000],
-      headers,
       storeFingerprintForResuming: false,   // the sender keeps the URL with the outbox row; tus's own copy in localStorage was never read or removed
       metadata: { filename: file.name, filetype: file.type, ...metadata },
-      // A cross-origin upload host (ServerConfig.UploadUrl) gets the cookie when the browser sends it cross-site; the
-      // X-Upload-Auth header stands in when it does not (TusEndpoints.ResolveUser). Post-Cloudflare-test cleanup:
-      // this, the header and isCrossOrigin go with UploadUrl.
-      onBeforeRequest: req => {
-        if (cross) {
-          const xhr = req.getUnderlyingObject?.();
-          if (xhr) xhr.withCredentials = true;
-        }
-      },
       // tus retries a 409, a 423 and a 5xx by itself. A 408 (the proxy closed a slow chunk) and a 429 (rate limit)
       // pass as fast: a retry within seconds here, not a wait for the next wake-up of the sender (transientStatus).
       onShouldRetry: err => {
