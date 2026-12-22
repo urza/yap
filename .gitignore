@@ -6,6 +6,9 @@
 #claude
 .claude-memory/*
 
+#gemini
+.gemini-memory/
+
 # User-specific files
 *.rsuser
 *.suo
