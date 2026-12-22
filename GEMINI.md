@@ -8,6 +8,13 @@ Avoid em dashes everywhere. In responses, in thinking, in comments. Prefer short
 - When finishing a session or completing a meaningful task, save a brief note under `.gemini-memory/sessions/yyyy-MM-dd-slug.md` (what changed, decisions made, open items). Update durable topic notes in `.gemini-memory/` if we learned new project or user facts, and add a one-line link in `.gemini-memory/INDEX.md`.
 - Keep `.gemini-memory/INDEX.md` short and current. Do not touch `.claude-memory/` (treat it as a read-only historical archive if older context is ever needed).
 
+# Git Workflow
+
+- Commit and push freely without asking. Land directly on `main` unless asked for a branch or PR.
+- Commit locally as you complete each coherent unit of work, and push only once the whole task is done (each push to `main` triggers a new Docker image build).
+- End every commit you make with a `Co-Authored-By` trailer signed with your Gemini model name, e.g.:
+  `Co-Authored-By: Gemini Neon <gemini@yap.local>` (or `Gemini Carbon`, etc.). Keep foreign trailers on external PRs or cherry-picks untouched.
+
 # Yap: Codebase Guide & Architecture Reference
 
 Self-hosted real-time chat for small communities, inspired by Discord aesthetics. Frictionless login, customizable, great with media, fast and polished on both desktop and phone (PWA).
