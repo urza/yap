@@ -55,6 +55,16 @@ direct message, because this build has no other kind of conversation:
 - A link works for the two people of its conversation. For the admin that is every conversation; for a person
   it is the conversation with the admin.
 
+## Message forwarding
+
+Main's "Forward Message" action (in the message More menu on desktop and phone) is adapted for dmonly:
+
+- Only the admin sees "Forward Message". A regular user has only one conversation (with the admin), so there is
+  no other target to forward to.
+- The forward dialog lists all non-self, non-bot accounts (matching the admin's people page), grouped into
+  recent conversations and people, with no rooms section. Forwarded media reuses existing server uploads and
+  GIF entries without re-uploading.
+
 ## The bot
 
 The bot is a user account. The admin sees it in the people page and can open its conversation; the bot's notices
@@ -127,8 +137,8 @@ file is not a supported setup in either build.
 
 ## Not adapted on this branch
 
-- `tests/browser/*.mjs` (the Playwright suites) sign in and wait for `/lobby`, tap room rows and open the
-  channel pages. They need a pass for this build. `Yap.Tests` is adapted and passes.
+- `tests/browser/` (the remaining perf/load/screenshot scripts) assume `/lobby` and rooms. They need a pass
+  for this build. (`Yap.Tests` and the old browser test suites were removed on main and on this branch.)
 - `loadtest/` (a separate solution) opens the lobby with `OpenRoom`. It does not run against this build.
 - `docs/spec/*` and `docs/architecture/*` describe the room build. This file lists the differences.
 - Main's windowed sidebar list (2026-10-18, "rows for the people in view, padding for the rest") is not ported
@@ -143,12 +153,12 @@ file is not a supported setup in either build.
 
 Server: `Models/Chat/Channel.cs`, `Conversation.cs`, `SendMessage.cs`, `Services/Chat/ChatService.cs`,
 `SystemBotService.cs`, `Endpoints/ChatHub.cs`, `ChatHubBroadcaster.cs`, `BootstrapEndpoints.cs`,
-`ShellEndpoints.cs`, `AdminEndpoints.cs`, `Configuration/ServerConfig.cs`,
+`ShellAssets.cs`, `ShellEndpoints.cs`, `AdminEndpoints.cs`, `Configuration/ServerConfig.cs`,
 `Services/Notifications/PushNotificationService.cs`. Removed: `Endpoints/RoomsEndpoints.cs`.
 
-Client: `js/router.js`, `main.js`, `store.js`, `pages/people.js` (new), `pages/chat.js`, `ui/frame.js`, and
-small cuts in `hub.js`, `session.js`, `notify.js`, `offline/snapshot.js`, `ui/timeline.js`, `ui/composer.js`,
-`pages/settings.js`, `pages/admin.js`, `pages/invite.js`, `service-worker.js`, `index.html`, `app.css`,
-`css/frame.css`, `css/people.css` (new, in the place of main's `css/channel-settings.css`), `css/composer.css`,
-and the search without the sidebar in `ui/search.js` and `css/search.css`.
+Client: `js/router.js`, `main.js`, `store.js`, `pages/people.js` (new), `pages/chat.js`, `ui/frame.js`,
+`ui/forward.js`, and small cuts in `hub.js`, `session.js`, `notify.js`, `offline/snapshot.js`, `ui/timeline.js`,
+`ui/composer.js`, `pages/settings.js`, `pages/admin.js`, `pages/invite.js`, `service-worker.js`, `index.html`,
+`app.css`, `css/frame.css`, `css/people.css` (new, in the place of main's `css/channel-settings.css`),
+`css/composer.css`, and the search without the sidebar in `ui/search.js` and `css/search.css`.
 Removed: `pages/channel-settings.js`, `ui/sidebar.js`, `css/channel-settings.css`.

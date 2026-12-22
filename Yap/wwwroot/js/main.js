@@ -223,7 +223,7 @@ async function start() {
       }
     }
     hub.connect();
-    // Wait until the first sync finishes so worker install fetches do not delay bootstrap or openRoom.
+    // Wait until the first sync finishes so worker install fetches do not delay bootstrap or openDm.
     hub.firstSync().then(registerWorker).then(warmRenderedAvatars);
     // Written without a store function, the one such write in the client: no page is mounted yet, and changed('drafts')
     // would only make snapshot.js store the same drafts again. Guard with state.user in case hub.connect() signed out
