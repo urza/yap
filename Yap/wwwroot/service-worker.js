@@ -116,9 +116,10 @@ self.addEventListener('fetch', event => {
     if (url.origin !== self.location.origin) {
         // The emoji's CDN also serves the admin's chart script and the install guide (admin.js, pwa.js): script and
         // link tags with an integrity hash, which the browser checks on the answer it gets from here, cached or
-        // not. Only images are remembered in the worker's memory.
+        // not. Only CORS images (Twemoji) can be buffered in worker memory; no-cors images such as the install
+        // guide's step icons return opaque responses that rememberedFirst cannot read, so serve them via cacheFirst.
         if (EMOJI_HOSTS.includes(url.host)) {
-            event.respondWith(request.destination === 'image' ? rememberedFirst(request) : cacheFirst(request, EMOJI_CACHE));
+            event.respondWith(request.destination === 'image' && request.mode === 'cors' ? rememberedFirst(request) : cacheFirst(request, EMOJI_CACHE));
         }
         return;
     }

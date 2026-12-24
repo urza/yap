@@ -1,0 +1,13 @@
+Change: Upgraded the PWA install guide to add-to-homescreen 4.6.0 (English-only bundle) and fixed the service worker breaking the guide's step icons.
+Preconditions: Signed-in user in a regular browser (not installed standalone PWA), with the service worker registered and controlling the page.
+User Flow:
+1. Open Settings and click the "Install <project>" button.
+2. In the install dialog, click "Install app" on a browser without a native install prompt (such as iOS 27 Safari, Android Chrome without beforeinstallprompt, or Desktop Safari).
+3. Inspect the add-to-home-screen guide modal and its step icons, then click outside the modal to dismiss it.
+Expected Result:
+- The guide script and stylesheet load with valid subresource integrity and no console or network errors.
+- The install guide modal opens with platform-appropriate steps (including the 4-step iOS 27 Safari guide and updated Android Chrome shortcut step).
+- All images inside the guide modal (app icon, step icons, and bouncing arrow) finish loading with non-zero dimensions even while the service worker controls the page.
+- Clicking outside dismisses the guide modal.
+Edge Cases: Test both desktop (Safari) and mobile (iOS 27 Safari, Android Chrome) viewports/user agents with an active service worker, and verify reopening the guide reuses the loaded script without re-inserting tags or failing.
+Bug Repro: Previously, when the service worker controlled the page, opening the install guide showed broken images for every CDN step icon and bouncing arrow because the service worker rejected opaque no-cors image responses from jsDelivr.
