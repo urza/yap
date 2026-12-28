@@ -1,11 +1,11 @@
 # Yap messenger (the next direction of branch `dmonly`)
 
-This document records a design discussion that started on 2026-11-25 and was updated on 2026-12-28. It holds no
+This document records a design discussion that started on 2026-11-25 and was completed on 2026-12-28. It holds no
 implementation plan, and no code changed yet. The branch still works as [dmonly.md](dmonly.md) describes: every
 person talks to the admin and to nobody else.
 
 In the new direction, dmonly becomes a standalone messenger in its own repository before coding begins. Users talk
-to each other in direct messages and in private groups. The admin is one user with admin rights.
+to each other in direct messages and in private groups. The admin is one user with server administration rights.
 
 Each line below has one of four states:
 
@@ -47,6 +47,8 @@ Each line below has one of four states:
 - **Decided.** That first message is text only. The sender sees no profile and no presence before the accept.
 - **Decided.** A request from a stranger appears directly in the main conversation list, as in Signal, and the
   conversation opens with the buttons Accept, Block and Delete.
+- **Decided.** Delete removes the stranger request without blocking, so that person can send a new request later.
+  Block drops all future messages and requests from that account until the user unblocks them in Settings.
 - **Decided.** A new user starts with two contacts: the person who invited them, and the bot.
 - **Decided.** A user can give a contact a nickname. No other person sees it. Signal and Discord have the same
   feature.
@@ -57,8 +59,6 @@ Each line below has one of four states:
 - **Decided.** The nickname is the primary name of the contact. The original username shows in the profile of the
   contact as a secondary line in smaller text.
 - **Decided.** The search finds a contact by the nickname and by the username.
-- **Open.** What is the exact difference between Block and Delete on a stranger request (for example, Delete removes
-  the request and allows a future request, while Block drops future requests until unblocked in Settings)?
 - **Today.** dmonly already sends each person a small directory (the admin, the bot, themself).
 
 ## Sign-in
@@ -69,14 +69,13 @@ Each line below has one of four states:
 - **Decided.** A Nostr key is only a sign-in method for the account on this server. It is not a portable identity
   that a person carries across servers.
 - **Decided.** Smart login is removed.
-- **Decided.** Any user (not only the admin) can create an invite. The invited person opens it, picks a username and
-  sets up a passkey.
-- **Decided.** The invite stops working after the first passkey exists (or later, the first Nostr key).
+- **Decided.** Any user can create an invite, and the Admin settings include a global switch so the admin can allow
+  invites from all users or restrict invite creation to the admin only.
+- **Decided.** A user can generate multiple active single-use invite links at the same time. The invited person opens
+  a link, picks a username and sets up a passkey.
+- **Decided.** Each single-use invite stops working after the first passkey exists (or later, the first Nostr key).
 - **Decided.** A second device signs in with a synced passkey, or with a QR code that the phone confirms.
 - **Decided.** For a lost passkey, the admin makes a new invite for the account.
-- **Open.** Can the admin disable user invites globally (or set a per-user invite limit) in the Admin settings?
-- **Open.** Can a user generate multiple active single-use invite links at the same time (for example, to invite
-  several friends), or only one active unused invite at a time?
 - **Today.** Smart login signs a device in with the username alone, on a network that the account used before.
 - **Today.** Each user has one link. It is the login link, and an unused link is the invite.
 - **Today.** Passkeys are built on the branch `worktree-passkeys`. That branch is not merged.
@@ -86,10 +85,10 @@ Each line below has one of four states:
 - **Decided.** A user can set a theme for one conversation (the background and the colours), as in Signal. The
   different look shows quickly which conversation is open.
 - **Decided.** The theme of a conversation shows only for the user who set it.
+- **Decided.** The server stores the user's per-conversation theme choice so every device of that user shows the same
+  look.
 - **Decided.** A user can offer their theme of a conversation to the other person. The offer is a special message
   with the button "Use this look", and it stays in the history.
-- **Open.** Does the server store a user's per-conversation theme choice so all devices of that user show the same
-  look?
 - **Today.** One theme applies to the whole app.
 
 ## App lock and chat lock
@@ -97,19 +96,18 @@ Each line below has one of four states:
 - **Decided.** The feature names are "App lock" for locking the whole app and "Chat lock" for locking individual
   conversations. The UI text keeps lock passcodes separate from a pinned message and a pinned conversation.
 - **Decided.** Chat lock lets the user lock selected conversations behind an optional passcode.
+- **Decided.** A conversation with Chat lock stays in the main conversation list with its preview text hidden, prompts
+  for the lock passcode when opened and uses generic text in push notifications.
 - **Decided.** App lock lets the user lock the whole app after it was closed or inactive for a set time.
-- **Decided.** An optional duress passcode is supported. Entering the duress passcode wipes local data, signs the
-  device out and notifies the server (queued if the device is currently offline). When the server receives the
-  duress notice, it returns fake error responses when a client tries to restore conversations or run app logic for
-  an admin-configurable period (one hour by default), so the app appears broken to an attacker.
-- **Open.** While the server duress fake-error window is active, what happens on the user's other signed-in devices
-  and to incoming push notifications?
-- **Open.** Does the duress fake-error window end automatically when the timer expires (with an option for the admin
-  to clear it early), or does it stay active until cleared?
-- **Open.** How does a conversation with Chat lock appear in the conversation list and in push notifications (for
-  example, stay in the list with hidden preview text and generic notification text, or move into a hidden section)?
-- **Open.** Do App lock and Chat lock share one lock passcode (with a second code for duress), and does signing out
-  and signing back in with a passkey reset a forgotten local lock passcode?
+- **Decided.** App lock and Chat lock share one lock passcode, with a separate second passcode for duress. Signing out
+  and signing back in with a passkey resets a forgotten local lock passcode.
+- **Decided.** Entering the duress passcode wipes local data on the device, signs out and notifies the server (queued
+  if the device is currently offline).
+- **Decided.** When the server receives a duress notice, it signs out all devices of that account, suppresses push
+  notifications and returns fake error responses everywhere when a client tries to restore conversations or run app
+  logic for an admin-configurable period (one hour by default), so the app appears broken to an attacker.
+- **Decided.** The duress fake-error window ends automatically when the timer expires, and the admin can also clear it
+  early in the Admin panel.
 
 ## Encryption
 
@@ -132,15 +130,13 @@ Each line below has one of four states:
 - **Decided.** Private group chats are part of the initial messenger work instead of a later phase.
 - **Decided.** Group chats are kept as a separate conversation type with a member list, unless a unified
   conversation model is clearly superior during implementation planning.
+- **Decided.** Any user can create a group, and any member of a group can add or remove members and edit the group
+  profile (name and optional photo).
+- **Decided.** A member can add only their accepted contacts to a group, and added contacts join the group directly.
+- **Decided.** A newly added group member sees only messages sent after they joined, matching Signal.
 - **Decided.** The members of a group see each other inside the group, also when they are not 1-on-1 contacts.
-- **Open.** Who can create a group, and who can add or remove members (for example, group admins vs any member, or a
-  per-group toggle as in Signal)?
-- **Open.** Can a user add only accepted contacts to a group, or any exact username, and does the added person join
-  immediately or receive a group request?
-- **Open.** What profile fields does a group have (name, photo, optional description), and does a newly added member
-  see past group messages or only messages sent after joining?
-- **Open.** Does the server admin stay completely outside private DMs and private groups unless participating in
-  them, while keeping account deletion and server administration powers?
+- **Decided.** The server admin manages accounts, invites and server health (including deleting accounts), and never
+  sees private DMs or private groups unless participating in them.
 - **Today.** The code has no member list. A room on main is open to every account, and a direct message stores two
   people.
 
@@ -149,7 +145,7 @@ Each line below has one of four states:
 - **Decided.** The messenger splits into its own repository before coding begins, so Yap and the messenger can each
   be structured in the best way for their own design. Extension seams on main for cherry-picking are not needed.
 - **Decided.** The implementation sequence stays open for the session that writes the implementation plan.
-- **Open.** What name will the new repository and application use?
+- **Open.** What name will the new repository and application use (to be chosen when splitting the repository)?
 - **Today.** On main, any two users can already talk in a direct message.
 - **Today.** On dmonly, a pair is valid only with the admin on one side (`ChatService.GetOrCreateDm`), and the
   directory and presence are limited to the admin.
