@@ -41,8 +41,10 @@ Each line below has one of four states:
 - **Decided.** A user can manually archive a conversation, as in Signal. An archived conversation leaves the main
   conversation list.
 - **Decided.** The user can open the Archived view to read archived conversations and manually unarchive them.
-- **Decided.** An archived conversation still receives incoming messages. When a new message arrives in an archived
-  conversation, the conversation unarchives automatically and returns to the main conversation list.
+- **Decided.** An archived conversation still receives incoming messages. Settings includes a global "Keep muted
+  chats archived" switch (enabled by default, as in Signal): when enabled, an unmuted archived conversation returns
+  to the main conversation list on a new message while a muted archived conversation stays in Archived; when
+  disabled, every archived conversation returns to the main list on a new message.
 - **Today.** No conversation archive exists on main or dmonly.
 
 ## Finding people
