@@ -23,18 +23,34 @@ Each line below has one of four states:
 
 ## First screen
 
-- **Decided.** Every user gets a list of conversations. The model is the DM section of the Discord phone app. Each
-  entry shows the photo, the name and the last line of the conversation.
-- **Decided.** This list is the only list of people. A separate friends page does not exist. Search and "add
-  contact" are above the list, and Settings is at the bottom.
-- **Decided.** Pinned conversations stay at the top of the list, as in Signal.
-- **Decided.** A pinned conversation uses the word "pin" and the pin icon, the same as a pinned message. Signal does
-  the same.
+- **Decided.** Every user gets a list of conversations, modelled on the DM screen of the Discord phone app. Each row
+  shows the profile picture, the primary name (nickname), the relative time of the last activity, the last line of
+  the conversation and an optional row background when the user has a banner.
+- **Decided.** This list is the only list of people. A separate friends page does not exist. The search box and the
+  "add contact" button sit at the top of the list.
+- **Decided.** At the bottom of the conversation list sits a fixed user bar showing the user's own profile picture,
+  status and notifications icon. The conversation list scrolls above it while the user bar stays anchored at the
+  bottom (visible only on the main screen on phone, and always visible at the bottom of the left panel on desktop).
+- **Decided.** Tapping the bottom user bar opens a drop-up menu (richer than Yap's top account menu) showing the
+  user's profile picture, status controls, bio, edit profile action and link to Settings.
+- **Decided.** Pinned conversations stay at the top of the list, as in Signal, and use the word "pin" and the pin
+  icon, the same as a pinned message.
 - **Decided.** The messenger uses its own shell layout instead of main's right-sidebar frame. On desktop and web, the
-  conversation list sits on the left side and the open conversation sits on the right side, matching Signal and
-  Discord DMs.
-- **Today.** Main already has the data for the list (`ChatService.DmConversations`, made for its right sidebar).
-- **Today.** The server does not send the last message text of a conversation.
+  conversation list panel sits on the left side and the open conversation sits on the right side.
+- **Today.** Main already has the data for the list (`ChatService.DmConversations`, made for its right sidebar), and
+  places the user status and account pill in the top-right chat header instead of a bottom bar.
+- **Today.** The server does not send the last message text of a conversation, and user profiles have no banner
+  field.
+
+## Chat header and chat detail
+
+- **Decided.** Because the user's own account menu moved to the bottom of the conversation list, the top header
+  inside an open conversation holds only that conversation's controls: the profile picture, the primary name
+  (nickname) with a `>` link, the pins button and the search button (plus a back arrow on phone).
+- **Decided.** Opening the `>` link opens the Chat Detail page for that conversation, showing its participants,
+  shared media and pinned messages. On phone it opens as a full screen, and on desktop it replaces the message area
+  in the right pane (with a back arrow to return to the messages, like Yap's Settings page).
+- **Today.** Yap has no Chat Detail page for direct messages.
 
 ## Archived chats
 
