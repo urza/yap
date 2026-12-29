@@ -1,6 +1,6 @@
 # Yap messenger (the next direction of branch `dmonly`)
 
-This document records a design discussion that started on 2026-11-25 and was completed on 2026-12-28. It holds no
+This document records a design discussion that started on 2026-11-25 and was updated through 2026-12-29. It holds no
 implementation plan, and no code changed yet. The branch still works as [dmonly.md](dmonly.md) describes: every
 person talks to the admin and to nobody else.
 
@@ -35,6 +35,15 @@ Each line below has one of four states:
   Discord DMs.
 - **Today.** Main already has the data for the list (`ChatService.DmConversations`, made for its right sidebar).
 - **Today.** The server does not send the last message text of a conversation.
+
+## Archived chats
+
+- **Decided.** A user can manually archive a conversation, as in Signal. An archived conversation leaves the main
+  conversation list.
+- **Decided.** The user can open the Archived view to read archived conversations and manually unarchive them.
+- **Decided.** An archived conversation still receives incoming messages. When a new message arrives in an archived
+  conversation, the conversation unarchives automatically and returns to the main conversation list.
+- **Today.** No conversation archive exists on main or dmonly.
 
 ## Finding people
 
