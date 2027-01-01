@@ -162,7 +162,8 @@ public class User
     public string? KnownDevices { get; set; }
 
     /// <summary>
-    /// JSON-serialized List&lt;string&gt; of recently used emojis (most recent first, max 20).
+    /// JSON-serialized emoji picker usage state ({q, s, r}: sequence number, decayed frequency scores,
+    /// and recent uses) or a legacy List&lt;string&gt; auto-upgraded on read.
     /// </summary>
     public string? RecentEmojis { get; set; }
 

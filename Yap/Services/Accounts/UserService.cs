@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Yap.Models;
 using Yap.Models.Accounts;
@@ -26,8 +28,8 @@ public class UserService
     /// <summary>Display name, avatar, bio or location changed; everyone redraws the person (ST-07).</summary>
     public event Action<User>? OnProfileChanged;
 
-    /// <summary>The recent emoji of a person changed (PK-07).</summary>
-    public event Action<Guid, List<string>>? OnRecentEmojiChanged;
+    /// <summary>The picker emoji state of a person changed (PK-07).</summary>
+    public event Action<Guid, UserEmojiState>? OnRecentEmojiChanged;
 
     /// <summary>A setting of the account changed; the person's other devices merge the fields (ST-10, PK-07).</summary>
     public event Action<Guid, object>? OnSettingsChanged;
@@ -614,8 +616,27 @@ public class UserService
         _writer.Enqueue(Writes.User(user));
     }
 
+    // Blended emoji picker grid (PK-07): 35 visible cells (5 rows of 7), combining up to 28 top decayed-frequency
+    // staples with up to 7 most recent picks that are not already in the top 28.
+    public const int MaxDisplayEmojis = 35;
+    public const int MaxFrequentEmojis = 28;
+    public const int MaxRecentTailEmojis = 7;
+    private const int MaxRecentHistory = 35;
+    private const int MaxTrackedEmojiScores = 64;
+    private const int MaxEmojiBatch = 100;
+    private const int MaxRecentEmojisJsonLength = 2048;   // matches ChatDbContext.OnModelCreating HasMaxLength(2048)
+    // 0.99 gives a steady-state weight budget of 100 across the grid (~69-use half-life), keeping 28 multi-use
+    // staples above 1.0 so a single-use discovery lands in the 7-slot recent row first before graduating.
+    private const double EmojiDecay = 0.99;
+    private const double EmojiScoreEpsilon = 0.05;
+
+    private sealed record StoredEmojiUsage(
+        [property: JsonPropertyName("q")] int Seq,
+        [property: JsonPropertyName("s")] Dictionary<string, double> Scores,
+        [property: JsonPropertyName("r")] List<string> Recent);
+
     /// <summary>
-    /// One use of an emoji from a reaction (MR-44) or a tab of an older build (SH-50).
+    /// One use of an emoji from a tab of an older build (SH-50).
     /// </summary>
     public void RecordEmojiUse(Guid userId, string? emoji)
     {
@@ -624,35 +645,35 @@ public class UserService
     }
 
     /// <summary>
-    /// Moves each emoji to the front of the 20 recent emoji in order: the last item becomes the first cell,
-    /// the same as tapping them one by one in the picker (PK-07).
+    /// Applies each emoji use in chronological order to the account's decayed frequency scores and recent tail (PK-07).
     /// </summary>
     public void RecordEmojiUses(Guid userId, IReadOnlyList<string>? emojis)
     {
         if (emojis is null || emojis.Count == 0 || !_users.TryGetValue(userId, out var user)) return;
-        List<string>? snapshot = null;
+        UserEmojiState? snapshot = null;
         // Protects the read-modify-write of RecentEmojis across concurrent hub calls.
         // It does not guard PersistenceWriter, which reads the User fields later on its own thread (Writes.cs:90).
         lock (user)
         {
-            var recent = GetRecentEmojis(user.Username);
-            var before = user.RecentEmojis;
+            var (seq, scores, recentUses) = ParseEmojiUsage(user.RecentEmojis);
             var anyValid = false;
-            foreach (var emoji in emojis.TakeLast(20))   // the list is in the order of use, so its end holds the newest; Take(20) kept the oldest
+            foreach (var emoji in emojis.TakeLast(MaxEmojiBatch))   // chronological order: end holds the newest uses
             {
                 if (string.IsNullOrEmpty(emoji) || emoji.Length > 64) continue;
-                recent.Remove(emoji);
-                recent.Insert(0, emoji);
+                ApplySingleEmojiUse(scores, recentUses, emoji);
                 anyValid = true;
             }
             if (!anyValid) return;
-            if (recent.Count > 20) recent.RemoveRange(20, recent.Count - 20);
-            var serialized = System.Text.Json.JsonSerializer.Serialize(recent);
-            if (serialized != before)
-            {
-                user.RecentEmojis = serialized;
-                snapshot = recent;
-            }
+
+            RoundEmojiScores(scores);
+            seq++;
+            var serialized = SerializeEmojiUsage(seq, scores, recentUses);
+            user.RecentEmojis = serialized;
+            snapshot = new UserEmojiState(
+                BuildEmojiGrid(scores, recentUses),
+                new Dictionary<string, double>(scores, StringComparer.Ordinal),
+                [.. recentUses],
+                seq);
         }
         if (snapshot is not null)
         {
@@ -662,10 +683,177 @@ public class UserService
     }
 
     /// <summary>
-    /// Gets the recent emojis list for a user (deserialized from in-memory User).
+    /// Gets the blended picker grid and scoring state for a user, auto-upgrading legacy List&lt;string&gt; rows in memory.
     /// </summary>
-    public List<string> GetRecentEmojis(string username) =>
-        ParseJsonList<string>(GetByUsername(username)?.RecentEmojis);
+    public UserEmojiState GetEmojiState(string username)
+    {
+        var (seq, scores, recentUses) = ParseEmojiUsage(GetByUsername(username)?.RecentEmojis);
+        return new UserEmojiState(BuildEmojiGrid(scores, recentUses), scores, recentUses, seq);
+    }
+
+    /// <summary>
+    /// Gets the 35-slot blended picker emoji list for a user.
+    /// </summary>
+    public List<string> GetRecentEmojis(string username) => GetEmojiState(username).Recent;
+
+    private static void ApplySingleEmojiUse(Dictionary<string, double> scores, List<string> recentUses, string emoji)
+    {
+        // Dictionary.Remove inside foreach is safe on .NET Core 3.0+; inserting the used key runs after the loop.
+        foreach (var (key, value) in scores)
+        {
+            var decayed = value * EmojiDecay;
+            if (decayed < EmojiScoreEpsilon) scores.Remove(key);
+            else scores[key] = decayed;
+        }
+        scores[emoji] = scores.GetValueOrDefault(emoji) + 1.0;
+
+        recentUses.Remove(emoji);
+        recentUses.Insert(0, emoji);
+        if (recentUses.Count > MaxRecentHistory)
+            recentUses.RemoveRange(MaxRecentHistory, recentUses.Count - MaxRecentHistory);
+
+        if (scores.Count > MaxTrackedEmojiScores)
+        {
+            // Protect the newest picks so a fresh emoji cannot be evicted before showing in the recent tail.
+            var protectedRecent = recentUses.Take(MaxRecentTailEmojis).ToHashSet(StringComparer.Ordinal);
+            var victims = scores
+                .Where(kv => !protectedRecent.Contains(kv.Key))
+                .OrderBy(kv => kv.Value)
+                .ThenBy(kv => kv.Key, StringComparer.Ordinal)
+                .Take(scores.Count - MaxTrackedEmojiScores)
+                .Select(kv => kv.Key)
+                .ToList();
+            foreach (var victim in victims) scores.Remove(victim);
+        }
+    }
+
+    private static void RoundEmojiScores(Dictionary<string, double> scores)
+    {
+        foreach (var (key, value) in scores)
+        {
+            var rounded = Math.Round(value, 4);
+            if (rounded < EmojiScoreEpsilon) scores.Remove(key);
+            else scores[key] = rounded;
+        }
+    }
+
+    private static string SerializeEmojiUsage(int seq, Dictionary<string, double> scores, List<string> recentUses)
+    {
+        var serialized = JsonSerializer.Serialize(new StoredEmojiUsage(seq, scores, recentUses));
+        if (serialized.Length <= MaxRecentEmojisJsonLength) return serialized;
+
+        // Guard the 2048-char column budget even if someone uses dozens of 60-char custom shortcodes.
+        var protectedRecent = recentUses.Take(MaxRecentTailEmojis).ToHashSet(StringComparer.Ordinal);
+        while (serialized.Length > MaxRecentEmojisJsonLength && scores.Count > MaxRecentTailEmojis)
+        {
+            var victim = scores
+                .Where(kv => !protectedRecent.Contains(kv.Key))
+                .OrderBy(kv => kv.Value)
+                .Select(kv => kv.Key)
+                .FirstOrDefault();
+            if (victim is null) break;
+            scores.Remove(victim);
+            if (recentUses.Count > MaxRecentTailEmojis && !scores.ContainsKey(recentUses[^1]))
+                recentUses.RemoveAt(recentUses.Count - 1);
+            serialized = JsonSerializer.Serialize(new StoredEmojiUsage(seq, scores, recentUses));
+        }
+        return serialized;
+    }
+
+    private static (int Seq, Dictionary<string, double> Scores, List<string> RecentUses) ParseEmojiUsage(string? json)
+    {
+        var scores = new Dictionary<string, double>(StringComparer.Ordinal);
+        var recentUses = new List<string>();
+        if (string.IsNullOrWhiteSpace(json)) return (0, scores, recentUses);
+
+        var span = json.AsSpan().TrimStart();
+        if (span.StartsWith("["))
+        {
+            // Legacy List<string> (newest first, max 20): replay oldest to newest so existing users keep their
+            // exact day-one order with natural single-use decayed weights.
+            var legacy = ParseJsonList<string>(json);
+            var valid = new List<string>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var item in legacy)
+            {
+                if (!string.IsNullOrEmpty(item) && item.Length <= 64 && seen.Add(item))
+                {
+                    valid.Add(item);
+                    if (valid.Count == MaxRecentHistory) break;
+                }
+            }
+            for (var i = valid.Count - 1; i >= 0; i--)
+                ApplySingleEmojiUse(scores, recentUses, valid[i]);
+            RoundEmojiScores(scores);
+            return (0, scores, recentUses);
+        }
+
+        try
+        {
+            var stored = JsonSerializer.Deserialize<StoredEmojiUsage>(json);
+            if (stored is null) return (0, scores, recentUses);
+
+            if (stored.Recent is not null)
+            {
+                var seen = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var item in stored.Recent)
+                {
+                    if (!string.IsNullOrEmpty(item) && item.Length <= 64 && seen.Add(item))
+                    {
+                        recentUses.Add(item);
+                        if (recentUses.Count == MaxRecentHistory) break;
+                    }
+                }
+            }
+
+            if (stored.Scores is not null)
+            {
+                foreach (var (key, value) in stored.Scores)
+                {
+                    if (!string.IsNullOrEmpty(key) && key.Length <= 64 && double.IsFinite(value) && value >= EmojiScoreEpsilon)
+                        scores[key] = Math.Round(value, 4);
+                }
+            }
+
+            return (Math.Max(0, stored.Seq), scores, recentUses);
+        }
+        catch
+        {
+            return (0, new Dictionary<string, double>(StringComparer.Ordinal), []);
+        }
+    }
+
+    private static List<string> BuildEmojiGrid(Dictionary<string, double> scores, List<string> recentUses)
+    {
+        if (scores.Count == 0 && recentUses.Count == 0) return [];
+
+        var recentIndex = new Dictionary<string, int>(recentUses.Count, StringComparer.Ordinal);
+        for (var i = 0; i < recentUses.Count; i++) recentIndex[recentUses[i]] = i;
+
+        var ranked = scores
+            .OrderByDescending(kv => kv.Value)
+            .ThenBy(kv => recentIndex.TryGetValue(kv.Key, out var idx) ? idx : int.MaxValue)
+            .ThenBy(kv => kv.Key, StringComparer.Ordinal)
+            .Select(kv => kv.Key)
+            .ToList();
+
+        var frequent = ranked.Take(MaxFrequentEmojis).ToList();
+        var frequentSet = frequent.ToHashSet(StringComparer.Ordinal);
+
+        // Reserve the bottom row for the newest picks not already shown in the top 28 frequent slots.
+        var tail = recentUses.Where(e => !frequentSet.Contains(e)).Take(MaxRecentTailEmojis).ToList();
+
+        // Fill any unused tail slots from ranked #29+ so users with 35+ emojis always see a full 35-cell grid.
+        var neededExtra = MaxDisplayEmojis - frequent.Count - tail.Count;
+        if (neededExtra > 0 && ranked.Count > frequent.Count)
+        {
+            var tailSet = tail.ToHashSet(StringComparer.Ordinal);
+            frequent.AddRange(ranked.Skip(frequent.Count).Where(e => !tailSet.Contains(e)).Take(neededExtra));
+        }
+
+        frequent.AddRange(tail);
+        return frequent;
+    }
 
     /// <summary>
     /// Gets the recent GIF entry IDs for a user (deserialized from in-memory User).
@@ -691,3 +879,9 @@ public class UserService
         return Convert.ToBase64String(bytes).Replace("+", "-").Replace("/", "_").TrimEnd('=');
     }
 }
+
+public sealed record UserEmojiState(
+    List<string> Recent,
+    Dictionary<string, double> Scores,
+    List<string> RecentUses,
+    int Seq);

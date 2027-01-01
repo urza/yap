@@ -72,10 +72,10 @@ export function applyBootstrap(doc) {
   // The server leaves emojiImages out when the stamp the client sent names the rules it holds (hub.js); the copy stays.
   // A stored copy from a build before 2026-10-31 has none either, and the hub's bootstrap brings them.
   const emojiImages = doc.emojiImages ?? state.emojiImages;
-  // GET /api/bootstrap and emojisUsed run in parallel on two connections: the server can read the old list for the
-  // bootstrap before emojisUsed adds this device's picks, and applyBootstrap would then erase them. Putting ownEmojiUses
-  // back at the front is idempotent when the server's list already has them.
-  if (doc.emoji && ownEmojiUses.length) doc.emoji = { ...doc.emoji, recent: withRecentEmojis(doc.emoji.recent ?? [], ownEmojiUses) };
+  // GET /api/bootstrap and emojisUsed run in parallel on two connections. Keep the server's confirmed scores/recentUses
+  // intact (so snapshot.js never bakes unconfirmed offline picks into the stored base) and derive doc.emoji.recent with
+  // any still-unconfirmed local uses overlaid on top.
+  if (doc.emoji) doc.emoji = deriveEmojiState(normalizeEmojiBase(doc.emoji));
   Object.assign(state, {
     user: doc.user, config: doc.config, texts: doc.texts, rooms: doc.rooms,
     users: Object.fromEntries(doc.users.map(u => [u.username, u])),
@@ -428,47 +428,159 @@ export function touchDm(channelId, timestamp) {
 export function mergeMe(partial) {
   const { mutes, emoji, ...account } = partial;
   if (mutes) { state.mutes = mutes; changed('mutes'); }
-  if (emoji) { state.emoji = { ...state.emoji, ...emoji }; changed('emoji'); }   // `me` carries the parts that changed (MR-41)
+  if (emoji) {
+    // `me.emoji` carries either { quickReactions } (MR-41) or { recent, scores, recentUses, seq } (PK-07).
+    const next = emoji.scores !== undefined || emoji.recent !== undefined
+      ? deriveEmojiState(normalizeEmojiBase({ ...state.emoji, ...emoji }))
+      : { ...state.emoji, ...emoji };
+    state.emoji = next;
+    changed('emoji');
+  }
   if (Object.keys(account).length) { Object.assign(state.user, account); changed('user'); }
 }
 
-const MAX_RECENT_EMOJIS = 20;   // mirrors UserService.RecordEmojiUses on the server (PK-07)
-let ownEmojiUses = [];          // chronological uses on this device that an in-flight bootstrap may not carry yet
+// Blended emoji picker grid (PK-07), matching UserService on the server: 35 visible cells (5 rows of 7),
+// combining up to 28 decayed-frequency staples with up to 7 most recent picks not already in the top 28.
+const MAX_DISPLAY_EMOJIS = 35;
+const MAX_FREQUENT_EMOJIS = 28;
+const MAX_RECENT_TAIL = 7;
+const MAX_RECENT_HISTORY = 35;
+const MAX_TRACKED_SCORES = 64;
+const MAX_EMOJI_BATCH = 100;
+const EMOJI_DECAY = 0.99;
+const EMOJI_SCORE_EPSILON = 0.05;
 
-// Keeps the last occurrence of up to 20 valid strings in chronological order, so applying them in order puts the newest at index 0.
+// Unconfirmed local uses managed by recent-emoji.js. Kept separate from state.emoji.scores/recentUses so snapshot.js
+// persists only the server-confirmed base and offline reloads never apply pendingEmoji twice.
+let pendingEmojiOverlay = { uses: [], inFlightLen: 0, inFlightTargetSeq: 0 };
+
+// Deduplicates a single message, edit or picker pick batch, keeping the last occurrence of each valid emoji in order.
 export function compactEmojis(list) {
   const seen = new Set();
   const out = [];
-  for (let i = list.length - 1; i >= 0 && out.length < MAX_RECENT_EMOJIS; i--) {
+  for (let i = list.length - 1; i >= 0 && out.length < MAX_DISPLAY_EMOJIS; i--) {
     const e = list[i];
     if (typeof e === 'string' && e.length > 0 && e.length <= 64 && !seen.has(e)) { seen.add(e); out.push(e); }
   }
   return out.reverse();
 }
 
-// Each emoji goes to the front in order: the last emoji of a text becomes the first cell, the same as tapping them in the picker.
-function withRecentEmojis(list, uses) {
-  let recent = list;
-  for (const emoji of uses) {
-    if (!emoji || emoji.length > 64 || recent[0] === emoji) continue;
-    recent = [emoji, ...recent.filter(e => e !== emoji)].slice(0, MAX_RECENT_EMOJIS);
+// Validates and bounds the offline queue across multiple messages without collapsing repeated uses across separate sends.
+export function boundEmojiQueue(list) {
+  const valid = [];
+  for (const e of list) {
+    if (typeof e === 'string' && e.length > 0 && e.length <= 64) valid.push(e);
   }
-  return recent;
+  return valid.length > MAX_EMOJI_BATCH ? valid.slice(-MAX_EMOJI_BATCH) : valid;
 }
 
-export function setOwnEmojiUses(uses) { ownEmojiUses = compactEmojis(uses); }
+export const currentEmojiSeq = () => state.emoji?.seq ?? 0;
 
-// Local-first PK-07. Returns false before the first bootstrap or after a sign-out (state.emoji is null), or when the
-// list did not change. Spreads state.emoji so quickReactions stays intact: message.js builds the shown bars again when it changes (MR-82).
-export function recordRecentEmojis(emojis) {
-  if (!state.emoji || !emojis.length) return false;
-  ownEmojiUses = compactEmojis([...ownEmojiUses, ...emojis]);
+function applySingleEmojiUse(scores, recentUses, emoji) {
+  for (const [k, v] of Object.entries(scores)) {
+    const decayed = v * EMOJI_DECAY;
+    if (decayed < EMOJI_SCORE_EPSILON) delete scores[k];
+    else scores[k] = decayed;
+  }
+  scores[emoji] = (scores[emoji] ?? 0) + 1;
+
+  const idx = recentUses.indexOf(emoji);
+  if (idx >= 0) recentUses.splice(idx, 1);
+  recentUses.unshift(emoji);
+  if (recentUses.length > MAX_RECENT_HISTORY) recentUses.length = MAX_RECENT_HISTORY;
+
+  const keys = Object.keys(scores);
+  if (keys.length > MAX_TRACKED_SCORES) {
+    const protectedRecent = new Set(recentUses.slice(0, MAX_RECENT_TAIL));
+    const victims = keys
+      .filter(k => !protectedRecent.has(k))
+      .sort((a, b) => scores[a] - scores[b] || (a < b ? -1 : a > b ? 1 : 0))
+      .slice(0, keys.length - MAX_TRACKED_SCORES);
+    for (const v of victims) delete scores[v];
+  }
+}
+
+function roundEmojiScores(scores) {
+  for (const [k, v] of Object.entries(scores)) {
+    const rounded = Math.round(v * 10000) / 10000;
+    if (rounded < EMOJI_SCORE_EPSILON) delete scores[k];
+    else scores[k] = rounded;
+  }
+}
+
+function buildEmojiGrid(scores, recentUses) {
+  const keys = Object.keys(scores);
+  if (!keys.length && !recentUses.length) return [];
+  const recentIndex = new Map(recentUses.map((e, i) => [e, i]));
+  const ranked = keys.sort((a, b) => {
+    const diff = scores[b] - scores[a];
+    if (diff !== 0) return diff;
+    const ia = recentIndex.get(a) ?? Number.MAX_SAFE_INTEGER;
+    const ib = recentIndex.get(b) ?? Number.MAX_SAFE_INTEGER;
+    if (ia !== ib) return ia - ib;
+    return a < b ? -1 : a > b ? 1 : 0;
+  });
+
+  const frequent = ranked.slice(0, MAX_FREQUENT_EMOJIS);
+  const frequentSet = new Set(frequent);
+  const tail = recentUses.filter(e => !frequentSet.has(e)).slice(0, MAX_RECENT_TAIL);
+  const neededExtra = MAX_DISPLAY_EMOJIS - frequent.length - tail.length;
+  if (neededExtra > 0 && ranked.length > frequent.length) {
+    const tailSet = new Set(tail);
+    frequent.push(...ranked.slice(frequent.length).filter(e => !tailSet.has(e)).slice(0, neededExtra));
+  }
+  frequent.push(...tail);
+  return frequent;
+}
+
+// Upgrades a pre-frecency cached bootstrap snapshot (which only had `recent`) with the same replay rule as the server.
+function normalizeEmojiBase(emoji) {
+  if (emoji.scores && Array.isArray(emoji.recentUses)) {
+    return {
+      ...emoji,
+      scores: { ...emoji.scores },
+      recentUses: [...emoji.recentUses],
+      seq: typeof emoji.seq === 'number' ? emoji.seq : 0,
+    };
+  }
+  const scores = {};
+  const recentUses = [];
+  const legacy = compactEmojis(emoji.recent ?? []);
+  for (let i = legacy.length - 1; i >= 0; i--) applySingleEmojiUse(scores, recentUses, legacy[i]);
+  roundEmojiScores(scores);
+  return { ...emoji, scores, recentUses, seq: 0 };
+}
+
+function unconfirmedUsesFor(serverSeq) {
+  const { uses, inFlightLen, inFlightTargetSeq } = pendingEmojiOverlay;
+  if (!uses.length) return [];
+  if (inFlightLen > 0 && (serverSeq ?? 0) >= inFlightTargetSeq) return uses.slice(inFlightLen);
+  return uses;
+}
+
+function deriveEmojiState(base) {
+  const pending = unconfirmedUsesFor(base.seq);
+  const scores = { ...base.scores };
+  const recentUses = [...base.recentUses];
+  for (const e of pending) {
+    if (e && e.length <= 64) applySingleEmojiUse(scores, recentUses, e);
+  }
+  if (pending.length) roundEmojiScores(scores);
+  return { ...base, recent: buildEmojiGrid(scores, recentUses) };
+}
+
+// Updates the pending offline/in-flight overlay and refreshes state.emoji.recent locally at once (PK-51).
+// Spreads state.emoji so quickReactions stays intact: message.js only rebuilds bars when quickReactions changes (MR-82).
+export function syncPendingEmojiOverlay(uses, inFlightLen = 0, inFlightTargetSeq = 0) {
+  pendingEmojiOverlay = { uses: boundEmojiQueue(uses), inFlightLen, inFlightTargetSeq };
+  if (!state.emoji) return false;
   const before = state.emoji.recent ?? [];
-  const recent = withRecentEmojis(before, emojis);
-  if (recent.length === before.length && recent.every((v, i) => v === before[i])) return false;
-  state.emoji = { ...state.emoji, recent };
-  changed('emoji');
-  return true;
+  const next = deriveEmojiState(normalizeEmojiBase(state.emoji));
+  const after = next.recent;
+  state.emoji = next;
+  const gridChanged = after.length !== before.length || after.some((v, i) => v !== before[i]);
+  if (gridChanged) changed('emoji');
+  return gridChanged;
 }
 
 export function setFavoriteGifs(ids) { state.favoriteGifIds = new Set(ids); changed('favoriteGifIds'); }
@@ -486,7 +598,7 @@ export function setPending(rows, detail) { state.pending = rows; changed('pendin
 // A sign-out, here or elsewhere, leaves nothing of the account on the page (GEN-05).
 export function reset() {
   clearTimeout(typingTimer);
-  ownEmojiUses = [];
+  pendingEmojiOverlay = { uses: [], inFlightLen: 0, inFlightTargetSeq: 0 };
   Object.assign(state, { user: null, rooms: [], users: {}, presence: {}, dms: [], unread: {}, mutes: null, emoji: null,
     favoriteGifIds: new Set(), open: null, pending: [], drafts: {}, registrations: [], messageLinks: new Map(), waitingJump: null });
   for (const part of ['user', 'rooms', 'users', 'presence', 'dms', 'unread', 'mutes', 'emoji', 'favoriteGifIds', 'pending']) changed(part);

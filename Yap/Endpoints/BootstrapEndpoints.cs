@@ -46,6 +46,8 @@ public static class BootstrapEndpoints
             users.RecordKnownIp(me.Id, ip);             // smart login remembers this network (AU-09)
             links.ObserveOrigin(me.Id, http.Request.Origin());           // this person's links use the address this person used (AU-15)
 
+            var emoji = users.GetEmojiState(me.Username);
+
             return Results.Ok(new BootstrapDto(
                 User: MeDto.From(me, users.IsAdmin(me.Id), links.HasActiveLink(me.Id)),
                 Config: new ClientConfigDto(config.ProjectName, config.MaxUploadSizeMB, config.MaxGifPackSizeMB, VoiceService.MaxSeconds,
@@ -60,7 +62,7 @@ public static class BootstrapEndpoints
                 Dms: chat.DmConversations(me.Id).Select(d => new DmDto(d.Channel.Id, d.Partner, d.LastMessageAt)).ToList(),
                 Unread: chat.UnreadCounts(me.Id),
                 Mutes: mutes.For(me.Id),
-                Emoji: new EmojiStateDto(users.GetRecentEmojis(me.Username), chat.QuickReactions(me.Id)),
+                Emoji: new EmojiStateDto(emoji.Recent, chat.QuickReactions(me.Id), emoji.Scores, emoji.RecentUses, emoji.Seq),
                 FavoriteGifIds: gifs.GetFavorites(me.Id).Select(g => g.Id).ToList(),
                 EmojiImages: images.Rules.Stamp == emojiStamp ? null : images.Rules));   // where emoji pictures come from (text.js useImages); null: the client's copy is current
         }).AllowAnonymous();
@@ -79,4 +81,9 @@ public sealed record ClientConfigDto(
 
 public sealed record GifProviderDto(string Name, bool Configured, string AttributionImageUrl);
 
-public sealed record EmojiStateDto(List<string> Recent, IReadOnlyList<string> QuickReactions);
+public sealed record EmojiStateDto(
+    List<string> Recent,
+    IReadOnlyList<string> QuickReactions,
+    Dictionary<string, double> Scores,
+    List<string> RecentUses,
+    int Seq);

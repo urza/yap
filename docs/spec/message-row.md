@@ -138,7 +138,7 @@ This page specifies how one message appears in the conversation. A message shows
 
 **MR-43** While the picker is open, the message keeps its action bar and its tint. A tap outside the picker, or Escape, closes the picker and does nothing else.
 
-**MR-44** A reaction also moves the emoji to the front of the reader's recent emoji.
+**MR-44** Adding a reaction from the Add Reaction picker records a use in the reader's picker Recent grid ([PK-07](pickers.md#PK-07)). Quick-reaction buttons and reaction pills update the quick set only ([MR-41](#MR-41)).
 
 **MR-45** All people who can see a message can react to it. This includes their own messages, and rooms where they have no permission to write. There is no limit on reactions. System lines do not accept reactions.
 

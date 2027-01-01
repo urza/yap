@@ -35,11 +35,11 @@ The emoji picker and the GIF picker open from the input box. The emoji picker pu
 
 **PK-06** The search compares the typed text with each emoji's keywords, and with each pack emoji's shortcode and pack keywords. Results update on every keystroke. Results stay grouped under their section headers, with Recent first. A section without a hit is not shown. When there is no hit, the picker shows "No emojis found". The clear button, a category tap and a reopen all clear the search.
 
-**PK-07** Recent contains the last 20 emoji that the reader used, newest first, without duplicates. A use is a pick in either picker, a quick reaction, a tap on a reaction pill, or an emoji in a message that the reader sends ([PK-50](#PK-50)). The list belongs to the account, and the reader sees the same list on other devices. When the list is empty, it shows "No recent emojis yet".
+**PK-07** Recent contains up to 35 emoji (five rows of seven) without duplicates, blending decayed frequency and recency: up to 28 top-weighted frequent emoji first, followed by up to 7 of the newest picks that are not already in those 28. Each use multiplies existing weights by 0.99 (dropping entries below 0.05) and adds 1 to the used emoji. A use is a pick in the input box picker (counted once per distinct emoji per draft), an added reaction picked in the reaction picker, an emoji in a sent message ([PK-50](#PK-50)), or a new emoji added in a saved edit. Quick reactions on the action bar and taps on reaction pills do not count here. The state belongs to the account, and the reader sees the same grid on other devices. When the list is empty, it shows "No recent emojis yet".
 
 **PK-08** The Recent row does not change while the picker is open. It updates on the next open.
 
-**PK-50** A sent message adds its emoji to Recent, also when the reader typed them with a keyboard or pasted them. The emoji go in the order of the text, so the last emoji of the text becomes the first cell. An emoji counts when the picker has it, with or without one skin tone. A pack emoji counts by its shortcode. A symbol or an emoji that the picker does not have does not count, and an emoji inside a link does not count. A saved edit adds the emoji that the edit brought into the text. *Why:* Recent shows only emoji that the picker can also show in another section.
+**PK-50** A sent message adds its emoji to Recent, also when the reader typed them with a keyboard or pasted them. Each distinct emoji in the message counts once, in the order of its last appearance in the text, skipping emoji already counted from a picker tap in that draft. An emoji counts when the picker has it, with or without one skin tone. A pack emoji counts by its shortcode. A symbol or an emoji that the picker does not have does not count, and an emoji inside a link does not count. A saved edit adds the emoji that the edit brought into the text. *Why:* Recent shows only emoji that the picker can also show in another section.
 
 **PK-51** A pick in the picker of the input box, a sent message and a saved edit change Recent on the device immediately ([GEN-01](general-rules.md#GEN-01)). This is also true without a connection, and after the app was closed and opened again. The reader's other devices show the change when the connection returns. An emoji that the reader picked stays in Recent when the reader removes it from the draft.
 
@@ -123,7 +123,7 @@ The emoji picker and the GIF picker open from the input box. The emoji picker pu
 
 **PK-43** Add Reaction in the action bar of a message opens the emoji picker for that message. It has the same sections, search and size. It has no quick reactions. The quick reactions are in the action bar.
 
-**PK-44** A pick closes the picker and adds or removes that reaction on the message. It also moves the emoji to the front of Recent. The [message page](message-row.md#MR-42) gives the position, the closing, and the state of the message while the picker is open.
+**PK-44** A pick closes the picker and adds or removes that reaction on the message. When it adds a reaction, it also records a use for Recent ([PK-07](#PK-07)). The [message page](message-row.md#MR-42) gives the position, the closing, and the state of the message while the picker is open.
 
 ### The phone sheet
 
@@ -152,7 +152,7 @@ The emoji picker and the GIF picker open from the input box. The emoji picker pu
 | Pointer over a cell | mouse | Cell background and a slight enlargement. |
 | Cell tap, composer picker | mouse, touch | Emoji added to the draft; picker stays open; Recent unchanged until reopen. |
 | Cell tap, reaction picker | mouse, touch | Picker closes; reaction toggled. |
-| Message with an emoji sent | all | The emoji is first in Recent on the next open. |
+| Message with an emoji sent | all | The emoji is recorded in Recent on the next open. |
 | GIF picker opens, first time | mouse | Browse (or Recent) with its data; the trending grid loading if needed. Focus in the search field. |
 | GIF picker reopens | mouse, touch | Same tab and folder, search cleared, Recent refreshed. |
 | Tab tap | mouse, touch | Search cleared, tab data refreshed. |
