@@ -18,7 +18,7 @@ import './sender.js';   // the outbox listens to the hub
 import './notify.js';   // the sound, the title and the badge listen to the store
 import { syncScene } from './scene.js';
 import * as snapshot from './offline/snapshot.js';
-import { prefetchPendingEmojis, restorePendingEmojis } from './recent-emoji.js';
+import { prefetchPendingEmojis, restorePendingEmojis } from './frequent-emoji.js';
 
 performance.mark('scripts');   // the boot report's second phase (AD-41): every static module above has loaded and run when this line runs
 // The browser keeps the timing of 250 loaded files by default, and the shell alone is sixty: the Settings debug card

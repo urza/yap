@@ -134,11 +134,11 @@ This page specifies how one message appears in the conversation. A message shows
 
 **MR-83** After a restart of the server, the weights come from the reader's newest 150 reactions on the newest 5,000 messages of each room and each direct message that the server loaded at its start ([AD-03](admin.md#AD-03)), in the order of the times of the messages. *Why:* the start stays fast on a server that loads its complete history, and one older reaction has a weight below 0.05. With the normal load settings, the server reads all messages that it loaded. The three are then in the order of their weights, the highest first. The quick set and the places of its emoji can be different after a restart.
 
-**MR-42** Add Reaction opens the emoji picker for this message, with search, recent emoji, the custom packs and the categories, as on the [pickers page](pickers.md#PK-43). A pick closes the picker and adds or removes that reaction. On desktop, the picker opens below the button. When there is no space below, it opens above the button. It always stays inside the window. On a phone, the picker is a bottom sheet.
+**MR-42** Add Reaction opens the emoji picker for this message, with search, frequent emoji, the custom packs and the categories, as on the [pickers page](pickers.md#PK-43). A pick closes the picker and adds or removes that reaction. On desktop, the picker opens below the button. When there is no space below, it opens above the button. It always stays inside the window. On a phone, the picker is a bottom sheet.
 
 **MR-43** While the picker is open, the message keeps its action bar and its tint. A tap outside the picker, or Escape, closes the picker and does nothing else.
 
-**MR-44** Adding a reaction from the Add Reaction picker records a use in the reader's picker Recent grid ([PK-07](pickers.md#PK-07)). Quick-reaction buttons and reaction pills update the quick set only ([MR-41](#MR-41)).
+**MR-44** Adding a reaction from the Add Reaction picker records a use in the reader's picker Frequent grid ([PK-07](pickers.md#PK-07)). Quick-reaction buttons and reaction pills update the quick set only ([MR-41](#MR-41)).
 
 **MR-45** All people who can see a message can react to it. This includes their own messages, and rooms where they have no permission to write. There is no limit on reactions. System lines do not accept reactions.
 
@@ -180,7 +180,7 @@ This page specifies how one message appears in the conversation. A message shows
 
 **MR-60** On a device without touch input, Enter saves and Shift+Enter adds a new line. On a device with touch input, Enter adds a new line. Escape cancels the edit. During input method composition, Enter and Escape do nothing.
 
-**MR-61** When the text is unchanged, empty or only whitespace, Save closes the editor and changes nothing. When the text is changed, Save updates the message for every reader and adds "(edited)". An emoji that the edit brought into the text goes to the reader's recent emoji ([PK-50](pickers.md#PK-50)). The edited text contains at most 4000 characters.
+**MR-61** When the text is unchanged, empty or only whitespace, Save closes the editor and changes nothing. When the text is changed, Save updates the message for every reader and adds "(edited)". An emoji that the edit brought into the text goes to the reader's frequent emoji ([PK-50](pickers.md#PK-50)). The edited text contains at most 4000 characters.
 
 **MR-62** Only one editor is open at a time. Edit on another message discards the draft of the first editor. While the user edits a message, its action bar is hidden. Changes from elsewhere, such as a reaction, show on the message when the editor closes, also after a reconnect. Its link cards stay visible. When the message is deleted elsewhere, the editor disappears.
 
@@ -244,7 +244,7 @@ This page specifies how one message appears in the conversation. A message shows
 | Quick reaction tap | mouse, touch | Reaction toggled immediately. |
 | The quick set changes | mouse, touch | The new emoji shows in the place of the emoji that left, in every action bar. The other two buttons and the rest of the list do not change (MR-41, MR-82). |
 | Add Reaction | mouse, touch | Picker below the button (desktop) or bottom sheet (phone). The message keeps its bar and tint. |
-| Pick in the picker | mouse, touch | Picker closes; reaction toggled; emoji moved to the front of recents. |
+| Pick in the picker | mouse, touch | Picker closes; reaction toggled; added reaction recorded in Frequent. |
 | Tap outside the picker, Escape | mouse, touch, keyboard | Picker closes. Nothing else happens. |
 | Reply | mouse, touch | Reply bar in the input box, draft focused, message tinted. |
 | More | mouse, touch | Dropdown (desktop) or bottom sheet (phone). Copy Text shows when the message has text. Copy Message Link shows when the message is not pending. Pin Message, or Unpin Message on a pinned message, shows when the reader may pin (MR-77) and the message is not pending. Delete Message shows on own messages. |

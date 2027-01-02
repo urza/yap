@@ -230,7 +230,7 @@ function isEmojiOnly(text) {
   return rest.length === 0 && hadEmoji;
 }
 
-// ---- picker emoji extraction for Recent (PK-07) ----
+// ---- picker emoji extraction for Frequent (PK-07) ----
 
 const TONE_GLOBAL = /\ud83c[\udffb-\udfff]/g;
 const MOD_BASE = /^\p{Emoji_Modifier_Base}/u;

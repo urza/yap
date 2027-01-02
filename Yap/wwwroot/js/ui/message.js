@@ -18,7 +18,7 @@ import { api } from '../api.js';
 import { openInstallDialog } from '../pwa.js';
 import { voicePlayer } from './voice.js';
 import { video, gifLoop } from './video.js';
-import { recordEmojis, recordEditedEmojis } from '../recent-emoji.js';
+import { recordEmojis, recordEditedEmojis } from '../frequent-emoji.js';
 import { linkOf, decorate } from '../message-links.js';
 import { thumbHashUrl, markLoaded, isLoaded, queueMediumUpgrade } from '../render/thumbhash.js';
 import { canForward, openForward } from './forward.js';
@@ -415,7 +415,7 @@ function fillQuick(rowNode) {
 // and starts each GIF again. A bar that is not built yet reads the new list when it is built.
 export function redrawQuickReactions() {
   const next = quickKey();
-  if (next === drawnQuick) return;   // 'emoji' also fires when only the Recent list changed
+  if (next === drawnQuick) return;   // 'emoji' also fires when only the Frequent list changed
   drawnQuick = next;
   for (const rowNode of document.querySelectorAll('.message-group'))
     if (quickFilled.has(rowNode)) quickFillers.get(rowNode)?.();

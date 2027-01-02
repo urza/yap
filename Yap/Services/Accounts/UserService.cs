@@ -28,8 +28,8 @@ public class UserService
     /// <summary>Display name, avatar, bio or location changed; everyone redraws the person (ST-07).</summary>
     public event Action<User>? OnProfileChanged;
 
-    /// <summary>The visible picker emoji grid of a person changed; the handler reads <see cref="GetRecentEmojis"/> so concurrent calls never send a stale grid last (PK-07).</summary>
-    public event Action<Guid>? OnRecentEmojiChanged;
+    /// <summary>The visible picker emoji grid of a person changed; the handler reads <see cref="GetFrequentEmojis"/> so concurrent calls never send a stale grid last (PK-07).</summary>
+    public event Action<Guid>? OnFrequentEmojiChanged;
 
     /// <summary>A setting of the account changed; the person's other devices merge the fields (ST-10, PK-07).</summary>
     public event Action<Guid, object>? OnSettingsChanged;
@@ -555,7 +555,7 @@ public class UserService
             DateTime.UtcNow - e.LastSeenUtc <= KnownIpTtl);
     }
 
-    /// <summary>A list that a User column holds as JSON text: the known addresses and devices, the recent emoji and
+    /// <summary>A list that a User column holds as JSON text: the known addresses and devices, and the recent GIFs.
     /// GIFs. Always a new list that the caller can change; empty when the column is empty or not readable.</summary>
     private static List<T> ParseJsonList<T>(string? json)
     {
@@ -618,7 +618,7 @@ public class UserService
     }
 
     private EmojiFrecency EmojiFrecencyFor(User user) =>
-        _emojiFrecency.GetOrAdd(user.Id, _ => EmojiFrecency.Parse(user.RecentEmojis));
+        _emojiFrecency.GetOrAdd(user.Id, _ => EmojiFrecency.Parse(user.FrequentEmojis));
 
     /// <summary>
     /// One use of an emoji from a tab of an older build (SH-50).
@@ -636,19 +636,19 @@ public class UserService
     {
         if (emojis is null || emojis.Count == 0 || !_users.TryGetValue(userId, out var user)) return;
         var frecency = EmojiFrecencyFor(user);
-        // Assigning User.RecentEmojis inside RecordUses's lock prevents concurrent hub calls from overwriting
+        // Assigning User.FrequentEmojis inside RecordUses's lock prevents concurrent hub calls from overwriting
         // a newer serialized state with an older one; PersistenceWriter reads the field later (Writes.cs:90).
-        var (applied, gridChanged) = frecency.RecordUses(emojis, serialized => user.RecentEmojis = serialized);
+        var (applied, gridChanged) = frecency.RecordUses(emojis, serialized => user.FrequentEmojis = serialized);
         if (!applied) return;
 
         _writer.Enqueue(Writes.User(user));
-        if (gridChanged) OnRecentEmojiChanged?.Invoke(userId);
+        if (gridChanged) OnFrequentEmojiChanged?.Invoke(userId);
     }
 
     /// <summary>
     /// Gets the 40-slot blended picker emoji grid for a user.
     /// </summary>
-    public IReadOnlyList<string> GetRecentEmojis(Guid userId) =>
+    public IReadOnlyList<string> GetFrequentEmojis(Guid userId) =>
         _users.TryGetValue(userId, out var user) ? EmojiFrecencyFor(user).Grid : [];
 
     /// <summary>

@@ -45,7 +45,7 @@ api.MapGet("/bootstrap", (HttpContext http, ClaimsPrincipal principal, UserServi
         Dms = chat.DmConversations(me.Id),
         Unread = chat.UnreadCounts(me.Id),                           // channelId -> count; only counts above zero
         Mutes = mutes.For(me.Id),
-        Emoji = new(users.RecentEmojis(me.Id), chat.QuickReactions(me.Id)),
+        Emoji = new(users.GetFrequentEmojis(me.Id), chat.QuickReactions(me.Id)),
         FavoriteGifIds = gifs.FavoriteIds(me.Id),
         EmojiImages = images.Rules.Stamp == emojiStamp ? null : images.Rules,   // where emoji pictures come from; null: the client named the stamp of the rules it holds
     });
@@ -112,7 +112,7 @@ public sealed class ChatHubBroadcaster(IHubContext<ChatHub> hub, ChatService cha
         presence.OnChosenStatusChanged += (userId, status) => ToUser(userId, "me", new { status });
         users.OnProfileChanged  += u => ToAll("profile", UserDto.Public(u));
         users.OnSettingsChanged += (userId, partial) => ToUser(userId, "me", partial);
-        users.OnRecentEmojiChanged += userId => ToUser(userId, "me", new { emoji = new { recent = users.GetRecentEmojis(userId) } });
+        users.OnFrequentEmojiChanged += userId => ToUser(userId, "me", new { emoji = new { frequent = users.GetFrequentEmojis(userId) } });
         quickReactions.OnChanged   += userId => ToUser(userId, "me", new { emoji = new { quickReactions = quickReactions.Get(userId) } });
         mutes.OnChanged         += userId => ToUser(userId, "me", new { mutes = mutes.For(userId) });
         gifs.OnFavoritesChanged += userId => ToUser(userId, "gifFavorites", gifs.FavoriteIds(userId));
@@ -157,7 +157,7 @@ public sealed class ChatHubBroadcaster(IHubContext<ChatHub> hub, ChatService cha
 | PresenceService `OnChosenStatusChanged` | `me` | the one person, all devices | `{ status }` |
 | UserService `OnProfileChanged` | `profile` | everyone | the public profile |
 | UserService `OnSettingsChanged` | `me` | the one person, all devices | the fields that changed |
-| UserService `OnRecentEmojiChanged` | `me` | the one person, all devices | `{ emoji: { recent } }`, only when the list changed (PK-07) |
+| UserService `OnFrequentEmojiChanged` | `me` | the one person, all devices | `{ emoji: { frequent } }`, only when the grid changed (PK-07) |
 | QuickReactionsService `OnChanged` | `me` | the one person, all devices | `{ emoji: { quickReactions } }`, only when one of the three emoji changed (MR-41) |
 | NotificationSettingsService `OnChanged` | `me` | the one person, all devices | `{ mutes }` |
 | GifService `OnFavoritesChanged` | `gifFavorites` | the one person, all devices | the favourite ids |
@@ -169,7 +169,7 @@ public sealed class ChatHubBroadcaster(IHubContext<ChatHub> hub, ChatService cha
 
 - One service event produces one hub message. A handler never sends two messages.
 - A handler reads no other service, with one exception: `ToChannel` asks ChatService whether a channel is a direct message or a room.
-- `me` carries only the fields that changed. The client copies these fields into `user`, `mutes` or `emoji` in its store. Theme, text size, date format, chosen status, mutes, picker emoji and quick reactions all travel in `me` (ST-10, NT-22, PK-07, PR-01, MR-41). The client merges each into `emoji`, so updates to `recent` and `quickReactions` do not overwrite each other.
+- `me` carries only the fields that changed. The client copies these fields into `user`, `mutes` or `emoji` in its store. Theme, text size, date format, chosen status, mutes, frequent emoji and quick reactions all travel in `me` (ST-10, NT-22, PK-07, PR-01, MR-41). The client merges each into `emoji`, so updates to `frequent` and `quickReactions` do not overwrite each other.
 - A room message reaches only the connections that have the room open. A direct message reaches both persons on every device, whether the conversation is open or not. The sound rule (NT-13) and the tab title rule (NT-12) need this.
 - The broadcaster does not await a send. The client must accept two messages in either order. Example: for one new message, `message` and `unread` can arrive in either order. `message` appends a row. `unread` sets a count. Neither depends on the other.
 - The system bot does not use the broadcaster. The bot sends messages through ChatService, so they arrive as `message` events like all other messages.

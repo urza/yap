@@ -44,7 +44,7 @@ What the client keeps across a reconnect: the view position, the draft, the pend
   dms:    [ { channelId, partner, lastMessageAt } ],
   unread: { channelId: count },
   mutes:  { server: { muted, until }, dmMode, roomMode, newDmsMuted, channels: { channelId: muted } },
-  emoji:  { recent[], quickReactions[] },
+  emoji:  { frequent[], quickReactions[] },
   favoriteGifIds: [],
   emojiImages: { twemojiBase, overridesBase, overrides[],            // where emoji pictures come from (GEN-20): the device stores it with the rest,
                  packs: [ { key, name, emojis: [ { shortcode, url, keywords } ] } ],   // so the first paint never shows the device's own emoji font. The picker's
@@ -104,7 +104,7 @@ The client calls the methods with these camelCase names; SignalR matches the ser
 | `rooms` | rooms[] | all | Created, updated, reordered or deleted (SH-25). The client leaves a deleted open room (TL-21) and derives read-only from `adminOnly` and `user.isAdmin` (IB-62). |
 | `unread` | channelId, count | user | After a send or a read on any device (NT-01). Batched: the broadcaster keeps the latest count per person and conversation and sends it at most every 250 ms, so a busy room moves the badge in steps and a tab gets at most four counts a second per conversation. |
 | `dm` | `{ channelId, partner, lastMessageAt }` | both users | A direct message got its first message. Opening an empty DM sends nothing (SH-29). |
-| `me` | partial `user` + partial `mutes` + partial `emoji` | user | Theme, text size, date format, status, mutes, recent emoji or quick reactions changed on any device (ST-10, NT-22, PK-07, MR-41). `emoji` carries `recent` or `quickReactions`, the one that changed; the client keeps the other. |
+| `me` | partial `user` + partial `mutes` + partial `emoji` | user | Theme, text size, date format, status, mutes, frequent emoji or quick reactions changed on any device (ST-10, NT-22, PK-07, MR-41). `emoji` carries `frequent` or `quickReactions`, the one that changed; the client keeps the other. |
 | `gifFavorites` | favoriteGifIds[] | user | A star changed anywhere (PK-36). |
 | `signedOut` | | user's other devices; every connection of a deleted account | Token rotated by "Sign out all other devices" (AU-20), or the admin deleted the account: each of its connections gets the event before the delete (AD-40). The connection is closed after the event. |
 | `pending` | pending[] | admins | A registration request arrived or was decided (AD-11). |

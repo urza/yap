@@ -2,8 +2,8 @@
 // pick, a sent message and an edit.
 //
 // The server is the single owner of frecency scoring (EmojiFrecency.cs). This module queues unsent uses under
-// 'pendingEmoji' in IndexedDB kv so offline picks survive reloads until reconnect, and exposes displayRecent()
-// as an idempotent tail overlay on top of store.state.emoji.recent (the clean server-confirmed base).
+// 'pendingEmoji' in IndexedDB kv so offline picks survive reloads until reconnect, and exposes displayFrequent()
+// as an idempotent tail overlay on top of store.state.emoji.frequent (the clean server-confirmed base).
 
 import * as store from './store.js';
 import * as hub from './hub.js';
@@ -77,8 +77,9 @@ async function flushPendingEmojis() {
 // Picker grid to display (PK-07, PK-51): keeps the server's top 32 frequent staples in place and prepends any
 // unconfirmed local picks not already in those 32 into the bottom recent tail. Set-based and idempotent, so
 // overlapping bootstrap, me and emojisUsed responses never duplicate or drop cells.
-export function displayRecent() {
-  const base = store.state.emoji?.recent ?? [];
+export function displayFrequent() {
+  // Fallback to emoji.recent so a pre-deploy cached bootstrap snapshot still paints offline before first reconnect.
+  const base = store.state.emoji?.frequent ?? store.state.emoji?.recent ?? [];
   const local = inFlight.length ? [...inFlight, ...pending] : pending;
   if (!local.length) return base;
 

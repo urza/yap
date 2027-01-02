@@ -165,7 +165,7 @@ public class User
     /// JSON-serialized emoji picker usage state ({k, s, r}: ranked keys, decayed scores, and recent indices)
     /// or a legacy List&lt;string&gt; auto-upgraded on read.
     /// </summary>
-    public string? RecentEmojis { get; set; }
+    public string? FrequentEmojis { get; set; }
 
     /// <summary>
     /// JSON-serialized List&lt;Guid&gt; of recently used GIF entry IDs (most recent first, max 30).

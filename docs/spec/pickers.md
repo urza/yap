@@ -4,15 +4,15 @@ The emoji picker and the GIF picker open from the input box. The emoji picker pu
 
 ## Anatomy
 
-![Emoji picker, desktop. The category bar on the left with Recent active, the search field on top, the Recent row, then the first pack section.](img/pickers-desktop-emoji.png)
+![Emoji picker, desktop. The category bar on the left with Frequent active, the search field on top, the Frequent row, then the first pack section.](img/pickers-desktop-emoji.png)
 
 ![GIF picker, desktop, Browse tab without a provider. The tab rail on the left, the library search field with the upload button, the Favorites tile and the note for a server without a provider. With a provider, a Trending header and grid and the attribution badge stand in place of the note.](img/pickers-desktop-gif-browse.png)
 
 ![Phone sheet, GIFs tab, Favorites open. The tab row GIFs and Emoji with the keyboard button and the chevrons at its right end, the GIF rail and the search row, a favourite card with its gold star, the Settings link.](img/pickers-phone-sheet-gifs.png)
 
-1. **Category bar.** A 40 px rail on the left of the emoji picker, with one icon for each section: Recent, each custom pack, then the ten categories. The icon of the section in view is highlighted.
+1. **Category bar.** A 40 px rail on the left of the emoji picker, with one icon for each section: Frequent, each custom pack, then the ten categories. The icon of the section in view is highlighted.
 2. **Emoji search.** A search field with a clear button, at the top of the grid. Results update on every keystroke.
-3. **Emoji grid.** Sections, each with a header in small capitals: Recent, the custom packs, then the categories. Each cell is 48 px with a 40 px image. On a phone, each cell is 36 px with a 28 px image.
+3. **Emoji grid.** Sections, each with a header in small capitals: Frequent, the custom packs, then the categories. Each cell is 48 px with a 40 px image. On a phone, each cell is 36 px with a 28 px image.
 4. **GIF rail.** A 40 px rail on the left of the GIF picker, with the tabs Recent, Favorites, Server library and Browse.
 5. **GIF search row.** The search field, its clear button, a spinner and the upload button. The spinner shows while the provider searches.
 6. **GIF results.** A two-column masonry layout of cards. Each card has the aspect ratio of its GIF and plays a preview. Library cards have a favourite star.
@@ -25,23 +25,23 @@ The emoji picker and the GIF picker open from the input box. The emoji picker pu
 
 **PK-01** On desktop, the emoji picker is 460 px wide and at most 450 px high. It has no title, no close button and no footer. It closes as the [input box](input-box.md#IB-42) describes. It also closes on Escape and when the window width crosses 600 px.
 
-**PK-02** The sections are in this order: Recent, the custom packs ("Custom" from the server first, then the built-in packs A to Z), then the categories Smileys, Gestures, Animals, Nature, Food, Activities, Travel, Objects, Symbols, Flags. Each section has a header in small capitals.
+**PK-02** The sections are in this order: Frequent, the custom packs ("Custom" from the server first, then the built-in packs A to Z), then the categories Smileys, Gestures, Animals, Nature, Food, Activities, Travel, Objects, Symbols, Flags. Each section has a header in small capitals.
 
-**PK-03** The category bar has one button for each section, in the same order. The buttons are a clock for Recent, the first image of each pack, and one emoji for each category. The button of the section at the top of the view is highlighted. The highlight changes when the grid scrolls.
+**PK-03** The category bar has one button for each section, in the same order. The buttons are a clock for Frequent, the first image of each pack, and one emoji for each category. The button of the section at the top of the view is highlighted. The highlight changes when the grid scrolls.
 
 **PK-04** A tap on a category button clears the search. The grid then scrolls until the header of the section is directly below the search field. This does not wait for the server.
 
 **PK-05** Each emoji shows as an image from the same set as in messages, 40 px in a 48 px cell. Each emoji is in exactly one category. There is no skin tone chooser. Each cell shows one fixed emoji.
 
-**PK-06** The search compares the typed text with each emoji's keywords, and with each pack emoji's shortcode and pack keywords. Results update on every keystroke. Results stay grouped under their section headers, with Recent first. A section without a hit is not shown. When there is no hit, the picker shows "No emojis found". The clear button, a category tap and a reopen all clear the search.
+**PK-06** The search compares the typed text with each emoji's keywords, and with each pack emoji's shortcode and pack keywords. Results update on every keystroke. Results stay grouped under their section headers, with Frequent first. A section without a hit is not shown. When there is no hit, the picker shows "No emojis found". The clear button, a category tap and a reopen all clear the search.
 
-**PK-07** Recent contains up to 40 emoji without duplicates, blending decayed frequency and recency: up to 32 top-weighted frequent emoji first, followed by up to 8 of the newest picks that are not already in those 32 (on desktop, five rows of eight). Each use multiplies existing weights by 0.99 (dropping entries below 0.05) and adds 1 to the used emoji. A use is a pick in the input box picker (counted once per distinct emoji per draft), an added reaction picked in the reaction picker, an emoji in a sent message ([PK-50](#PK-50)), or a new emoji added in a saved edit. Quick reactions on the action bar and taps on reaction pills do not count here. The state belongs to the account, and the reader sees the same grid on other devices. When the list is empty, it shows "No recent emojis yet".
+**PK-07** Frequent contains up to 40 emoji without duplicates, blending decayed frequency and recency: up to 32 top-weighted frequent emoji first, followed by up to 8 of the newest picks that are not already in those 32 (on desktop, five rows of eight). Each use multiplies existing weights by 0.99 (dropping entries below 0.05) and adds 1 to the used emoji. A use is a pick in the input box picker (counted once per distinct emoji per draft), an added reaction picked in the reaction picker, an emoji in a sent message ([PK-50](#PK-50)), or a new emoji added in a saved edit. Quick reactions on the action bar and taps on reaction pills do not count here. The state belongs to the account, and the reader sees the same grid on other devices. When the list is empty, it shows "No frequent emojis yet".
 
-**PK-08** The Recent row does not change while the picker is open. It updates on the next open.
+**PK-08** The Frequent section does not change while the picker is open. It updates on the next open.
 
-**PK-50** A sent message adds its emoji to Recent, also when the reader typed them with a keyboard or pasted them. Each distinct emoji in the message counts once, in the order of its last appearance in the text, skipping emoji already counted from a picker tap in that draft. An emoji counts when the picker has it, with or without one skin tone. A pack emoji counts by its shortcode. A symbol or an emoji that the picker does not have does not count, and an emoji inside a link does not count. A saved edit adds the emoji that the edit brought into the text. *Why:* Recent shows only emoji that the picker can also show in another section.
+**PK-50** A sent message adds its emoji to Frequent, also when the reader typed them with a keyboard or pasted them. Each distinct emoji in the message counts once, in the order of its last appearance in the text, skipping emoji already counted from a picker tap in that draft. An emoji counts when the picker has it, with or without one skin tone. A pack emoji counts by its shortcode. A symbol or an emoji that the picker does not have does not count, and an emoji inside a link does not count. A saved edit adds the emoji that the edit brought into the text. *Why:* Frequent shows only emoji that the picker can also show in another section.
 
-**PK-51** A pick in the picker of the input box, a sent message and a saved edit change Recent on the device immediately ([GEN-01](general-rules.md#GEN-01)). This is also true without a connection, and after the app was closed and opened again. The reader's other devices show the change when the connection returns. An emoji that the reader picked stays in Recent when the reader removes it from the draft.
+**PK-51** A pick in the picker of the input box, a sent message and a saved edit change Frequent on the device immediately ([GEN-01](general-rules.md#GEN-01)). This is also true without a connection, and after the app was closed and opened again. The reader's other devices show the change when the connection returns. An emoji that the reader picked stays in Frequent when the reader removes it from the draft.
 
 **PK-09** Custom packs come from two sources: a folder on the server, shown as one section named "Custom", and the packs shipped with Yap. A pack emoji is written as ":shortcode:". The shortcode is the file name in lower case. All shortcodes share one namespace. When a server emoji and a shipped emoji have the same name, the server emoji hides the shipped one. An empty pack is not shown.
 
@@ -123,7 +123,7 @@ The emoji picker and the GIF picker open from the input box. The emoji picker pu
 
 **PK-43** Add Reaction in the action bar of a message opens the emoji picker for that message. It has the same sections, search and size. It has no quick reactions. The quick reactions are in the action bar.
 
-**PK-44** A pick closes the picker and adds or removes that reaction on the message. When it adds a reaction, it also records a use for Recent ([PK-07](#PK-07)). The [message page](message-row.md#MR-42) gives the position, the closing, and the state of the message while the picker is open.
+**PK-44** A pick closes the picker and adds or removes that reaction on the message. When it adds a reaction, it also records a use for Frequent ([PK-07](#PK-07)). The [message page](message-row.md#MR-42) gives the position, the closing, and the state of the message while the picker is open.
 
 ### The phone sheet
 
@@ -137,22 +137,22 @@ The emoji picker and the GIF picker open from the input box. The emoji picker pu
 
 ### Without a connection
 
-**PK-49** Without a connection, the emoji picker works fully for the draft, and Recent still gets each use ([PK-51](#PK-51)). A cell whose image the device never saw shows the device's own emoji, as the [message page](message-row.md#MR-15) says. A reaction pick needs a connection, as the [message page](message-row.md#MR-75) says. In the GIF picker, Recent, Favorites, Server library and the Browse tiles show the data that was last loaded. Search, the trending grid, "Load more", the upload button and the star show "Needs a connection". A tap on a card queues the GIF as a message, the same as any other message.
+**PK-49** Without a connection, the emoji picker works fully for the draft, and Frequent still gets each use ([PK-51](#PK-51)). A cell whose image the device never saw shows the device's own emoji, as the [message page](message-row.md#MR-15) says. A reaction pick needs a connection, as the [message page](message-row.md#MR-75) says. In the GIF picker, Recent, Favorites, Server library and the Browse tiles show the data that was last loaded. Search, the trending grid, "Load more", the upload button and the star show "Needs a connection". A tap on a card queues the GIF as a message, the same as any other message.
 
 ## States
 
 | State or trigger | Input | What the user sees |
 | --- | --- | --- |
-| Emoji picker opens | mouse, touch | Recent highlighted in the bar, search empty. |
+| Emoji picker opens | mouse, touch | Frequent highlighted in the bar, search empty. |
 | Scroll the grid | mouse, touch | The highlight changes to the category button of the section in view. |
 | Category tap | mouse, touch | Search cleared, section header directly below the search field. |
 | Type in emoji search | keyboard | Grouped hits on every keystroke; clear button visible. |
 | No emoji hits | keyboard | "No emojis found". |
 | Clear button | mouse, touch | Full grid again. |
 | Pointer over a cell | mouse | Cell background and a slight enlargement. |
-| Cell tap, composer picker | mouse, touch | Emoji added to the draft; picker stays open; Recent unchanged until reopen. |
+| Cell tap, composer picker | mouse, touch | Emoji added to the draft; picker stays open; Frequent unchanged until reopen. |
 | Cell tap, reaction picker | mouse, touch | Picker closes; reaction toggled. |
-| Message with an emoji sent | all | The emoji is recorded in Recent on the next open. |
+| Message with an emoji sent | all | The emoji is recorded in Frequent on the next open. |
 | GIF picker opens, first time | mouse | Browse (or Recent) with its data; the trending grid loading if needed. Focus in the search field. |
 | GIF picker reopens | mouse, touch | Same tab and folder, search cleared, Recent refreshed. |
 | Tab tap | mouse, touch | Search cleared, tab data refreshed. |
@@ -179,8 +179,8 @@ The emoji picker and the GIF picker open from the input box. The emoji picker pu
 | Where | Text |
 | --- | --- |
 | Emoji search | placeholder "Search emojis..."; clear button "✕", tooltip "Clear search"; "No emojis found" |
-| Emoji sections and bar tooltips | "Recent", "Custom", the pack names ("Wechat"), "Smileys", "Gestures", "Animals", "Nature", "Food", "Activities", "Travel", "Objects", "Symbols", "Flags" |
-| Recent empty | "No recent emojis yet" |
+| Emoji sections and bar tooltips | "Frequent", "Custom", the pack names ("Wechat"), "Smileys", "Gestures", "Animals", "Nature", "Food", "Activities", "Travel", "Objects", "Symbols", "Flags" |
+| Frequent empty | "No frequent emojis yet" |
 | Pack cell tooltip | ":{shortcode}:" |
 | GIF rail tooltips | "Recent", "Favorites", "Server library", "Browse" |
 | GIF search | placeholder "Search Klipy..." or "Search your library..."; clear tooltip "Clear"; spinner tooltip "Searching..."; upload tooltip "Upload a GIF", while busy "Adding GIF…" |

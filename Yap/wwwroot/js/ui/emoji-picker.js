@@ -4,13 +4,13 @@
 import { state } from '../store.js';
 import { clone, el, replace } from '../render/dom.js';
 import { emojiImage, packImage } from '../render/text.js';
-import { displayRecent } from '../recent-emoji.js';
+import { displayFrequent } from '../frequent-emoji.js';
 import * as overlays from './overlays.js';
 
 const CATEGORY_NAMES = { smileys: 'Smileys', gestures: 'Gestures', animals: 'Animals', nature: 'Nature', food: 'Food', activities: 'Activities', travel: 'Travel', objects: 'Objects', symbols: 'Symbols', flags: 'Flags' };
-const baseKey = s => s.replace(/\ud83c[\udffb-\udfff]|\ufe0f/g, '');   // maps a skin-tone emoji in Recent to its base keyword entry
+const baseKey = s => s.replace(/\ud83c[\udffb-\udfff]|\ufe0f/g, '');   // maps a skin-tone emoji in Frequent to its base keyword entry
 
-// EmojiPicker({ onPick(emojiOrShortcode) }) returns { element, opened() }. opened() refreshes Recent and clears
+// EmojiPicker({ onPick(emojiOrShortcode) }) returns { element, opened() }. opened() refreshes Frequent and clears
 // the search (PK-06, PK-08) and must be called on every open. Callers record emoji uses themselves so composer
 // drafts can deduplicate picks against sends and reaction pickers can count additions only (PK-07, MR-44).
 export function EmojiPicker({ onPick }) {
@@ -22,7 +22,7 @@ export function EmojiPicker({ onPick }) {
   const clear = picker.querySelector('.emoji-search-clear');
   const empty = picker.querySelector('.emoji-search-empty');
   let built = false;
-  let kwByBase = new Map();   // baseKey(emoji) -> search words for Recent, including skin-tone variants (PK-07)
+  let kwByBase = new Map();   // baseKey(emoji) -> search words for Frequent, including skin-tone variants (PK-07)
 
   // The first open imports the picker's list (js/data/emoji-list.js). It ships with the shell and the worker has it, so
   // the wait is a cache hit, and a closed picker costs the start nothing (PK-11). The packs are runtime data and come
@@ -35,7 +35,7 @@ export function EmojiPicker({ onPick }) {
     const keywords = data.keywords;
     kwByBase = new Map(Object.entries(keywords).map(([e, kw]) => [baseKey(e), kw.toLowerCase()]));
     const list = [];   // { key, title, icon(), cells: [{ value, keywords, node() }] }
-    list.push({ key: 'recent', title: 'Recent', icon: () => emojiImage('🕐', 'inline', { lazy: true }), cells: [] });
+    list.push({ key: 'frequent', title: 'Frequent', icon: () => emojiImage('🕐', 'inline', { lazy: true }), cells: [] });
     for (const pack of state.emojiImages?.packs ?? []) {
       if (!pack.emojis.length) continue;
       list.push({ key: pack.key, title: pack.name, icon: () => packImage(pack.emojis[0].shortcode, 'inline'),
@@ -71,13 +71,13 @@ export function EmojiPicker({ onPick }) {
     return button;
   }
 
-  // Recent is frozen while the picker is open; a reopen refreshes it (PK-08).
-  function fillRecent() {
-    const grid = sections.querySelector('[data-section="recent"] .emoji-grid');
+  // Frequent is frozen while the picker is open; a reopen refreshes it (PK-08).
+  function fillFrequent() {
+    const grid = sections.querySelector('[data-section="frequent"] .emoji-grid');
     if (!grid) return;
-    const recent = displayRecent();
-    if (!recent.length) { replace(grid, [el('div', { class: 'emoji-empty' }, 'No recent emojis yet')]); return; }
-    replace(grid, recent.map(v => cell(v.startsWith(':') ? { value: v, keywords: v.toLowerCase(), title: v, node: () => packImage(v.slice(1, -1), 'text') ?? document.createTextNode(v) }
+    const frequent = displayFrequent();
+    if (!frequent.length) { replace(grid, [el('div', { class: 'emoji-empty' }, 'No frequent emojis yet')]); return; }
+    replace(grid, frequent.map(v => cell(v.startsWith(':') ? { value: v, keywords: v.toLowerCase(), title: v, node: () => packImage(v.slice(1, -1), 'text') ?? document.createTextNode(v) }
                                                         : { value: v, keywords: kwByBase.get(baseKey(v)) ?? '', node: () => emojiImage(v, 'text', { lazy: true }) })));
   }
 
@@ -126,7 +126,7 @@ export function EmojiPicker({ onPick }) {
     element: picker,
     async opened() {
       if (!built) await build();
-      fillRecent();
+      fillFrequent();
       search.value = ''; filter('');
       content.scrollTop = 0;
       highlight();
@@ -135,7 +135,7 @@ export function EmojiPicker({ onPick }) {
 }
 
 // One reaction picker per page: built on the first open, then moved into the wrapper of each open, so a tap pays for
-// Recent and the search, not for some 1,000 cells again. pickHandler sends the pick to the row of the latest open.
+// Frequent and the search, not for some 1,000 cells again. pickHandler sends the pick to the row of the latest open.
 // New emoji images (a pack added or changed) build it again, as a picker made per open showed them on the next open;
 // a bootstrap without new rules keeps the same object (store.js), so a reconnect keeps the cells.
 let shared = null, pickHandler = null;

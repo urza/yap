@@ -18,7 +18,7 @@ import { GifPicker } from './gif-picker.js';
 import { keyOf } from '../offline/snapshot.js';
 import { record, supported as canRecord } from './recorder.js';
 import { drawBars, formatTime } from './voice.js';
-import { recordEmojis, recordTextEmojis } from '../recent-emoji.js';
+import { recordEmojis, recordTextEmojis } from '../frequent-emoji.js';
 
 const MAX_TEXT = 4000;      // IB-14
 const LIVE_BARS = 48;       // the recorder shows the last 4.8 s of levels (IB-68)

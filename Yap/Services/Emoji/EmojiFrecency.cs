@@ -6,7 +6,7 @@ namespace Yap.Services.Emoji;
 /// <summary>
 /// Per-account blended emoji picker state (PK-07): keeps decayed frequency scores and recent picks in memory,
 /// builds the 40-slot grid (32 top-weighted staples + 8 newest picks not already in those 32), and serializes
-/// into a compact JSON shape ({k, s, r}) that stores each emoji string once to fit within Users.RecentEmojis.
+/// into a compact JSON shape ({k, s, r}) that stores each emoji string once to fit within Users.FrequentEmojis.
 /// </summary>
 public sealed class EmojiFrecency
 {
@@ -40,7 +40,7 @@ public sealed class EmojiFrecency
     public IReadOnlyList<string> Grid => Volatile.Read(ref _grid);
 
     /// <summary>
-    /// Hydrates from Users.RecentEmojis, auto-upgrading legacy List&lt;string&gt; arrays in memory
+    /// Hydrates from Users.FrequentEmojis, auto-upgrading legacy List&lt;string&gt; arrays in memory
     /// by replaying them oldest-to-newest so existing users keep their exact day-one order.
     /// </summary>
     public static EmojiFrecency Parse(string? json)
