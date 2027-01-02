@@ -437,8 +437,8 @@ await picture(11, 'pickers-desktop-emoji.png', () => A, async (A, check) => {
   await picker.waitFor({ state: 'visible', timeout: 5000 });
   await quiet(A); await settle(A, 600);
   const active = await picker.locator('.emoji-sidebar .category-btn.active').getAttribute('data-category').catch(() => null);
-  const recent = await picker.locator('[data-section="recent"] .emoji-btn').count();
-  check(true, `active category "${active}", Recent cells ${recent}`);
+  const frequent = await picker.locator('[data-section="frequent"] .emoji-btn').count();
+  check(true, `active category "${active}", Frequent cells ${frequent}`);
   const c = await column(A), p = await box(picker);
   await save(A, 'pickers-desktop-emoji.png', clip(A, { x0: c.x0, x1: Math.max(c.x1, p.x1 + 12), y0: p.y0 - 12, y1: c.y1 }));
   await A.keyboard.press('Escape');

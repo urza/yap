@@ -18,7 +18,7 @@ import { GifPicker } from './gif-picker.js';
 import { keyOf } from '../offline/snapshot.js';
 import { record, supported as canRecord } from './recorder.js';
 import { drawBars, formatTime } from './voice.js';
-import { recordTextEmojis } from '../recent-emoji.js';
+import { recordEmojis, recordTextEmojis } from '../frequent-emoji.js';
 
 const MAX_TEXT = 4000;      // IB-14
 const LIVE_BARS = 48;       // the recorder shows the last 4.8 s of levels (IB-68)
@@ -30,7 +30,9 @@ let pickers = null;
 
 // The trays live once per page too: the files a person picked for a conversation wait there until the send,
 // also across a switch to another conversation (IB-33). A reload drops them, as Discord does.
-const trays = new Map();   // conversation key -> [{ file, url }]
+const trays = new Map();           // conversation key -> [{ file, url }]
+const pickedInDraft = new Map();   // conversation key -> Set of emojis already counted via picker taps in that draft (PK-07)
+on('user', () => { if (!state.user) pickedInDraft.clear(); });   // module-level so sign-out from /settings or /admin also clears it
 
 // The height of the phone keyboard, measured in the composer and kept on the device: a GIF as the first action of a
 // session also gets a sheet of the right size (IB-41).
@@ -130,6 +132,7 @@ export function Composer(root) {
 
   area.addEventListener('input', () => {
     if (area.value.length > MAX_TEXT) area.value = area.value.slice(0, MAX_TEXT);           // IB-14
+    if (!area.value && key) pickedInDraft.delete(key);
     grow();
     caret = area.selectionStart;
     saveDraft();
@@ -223,13 +226,15 @@ export function Composer(root) {
     if (needsConnection(files.map(f => f.file))) { overlays.reason(container, 'Needs a connection'); return; }   // picked online, sent offline (OF-09)
     const text = area.value.trim() ? area.value.slice(0, MAX_TEXT) : '';                   // the same cut as the input handler, for a draft that got in by another path (IB-14); blank text is no caption
     const attached = takeFiles();                                                           // the files go with the text, as one message (IB-33)
+    const alreadyPicked = key ? pickedInDraft.get(key) : null;
+    if (key) pickedInDraft.delete(key);
     area.value = ''; grow(); saveDraft();
     const reply = replyTo; setReply(null);
     closePicker();
     stopTyping();
     const row = sender.queueMessage({ ...target, text, replyToId: reply?.id ?? null, files: attached });
     if (!attached.length) row.tappedAt = performance.now();                                 // AD-26 measures the wire; an upload would hide it
-    if (text) recordTextEmojis(text);                                                       // after queueMessage: saveDraft() above already cleared the draft, so nothing before the queue may risk the message (PK-07)
+    if (text) recordTextEmojis(text, alreadyPicked);                                        // after queueMessage: skip emojis already counted on picker tap for this draft (PK-07)
   }
   sendButton.addEventListener('pointerdown', e => e.preventDefault());                     // never moves the focus (IB-22)
   sendButton.addEventListener('click', send);
@@ -494,6 +499,11 @@ export function Composer(root) {
     area.setSelectionRange(caret, caret);
     grow(); saveDraft(); noteTyping();
     sizeSheet(false);                                                                       // a pick at full height shows the draft again (IB-44)
+    if (key) {
+      let picked = pickedInDraft.get(key);
+      if (!picked) { picked = new Set(); pickedInDraft.set(key, picked); }
+      if (!picked.has(value)) { picked.add(value); recordEmojis([value]); }                 // count each picked emoji once per draft immediately (PK-51)
+    }
   }
 
   function sendGif(gif) {                                                                  // IB-47, PK-20

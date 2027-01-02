@@ -68,8 +68,8 @@ public sealed class ChatHubBroadcaster(IHubContext<ChatHub> hub, ChatService cha
             u => ToAll("profile", UserDto.From(u, users.IsAdmin(u.Id), bot.IsBotUser(u.Username))));
         On<Guid, object>(h => users.OnSettingsChanged += h, h => users.OnSettingsChanged -= h, (userId, partial) => ToUser(userId, "me", partial));
         On<string>(h => deletion.OnAccountDeleted += h, h => deletion.OnAccountDeleted -= h, username => ToAll("accountDeleted", username));   // AD-40
-        On<Guid, List<string>>(h => users.OnRecentEmojiChanged += h, h => users.OnRecentEmojiChanged -= h,
-            (userId, recent) => ToUser(userId, "me", new { emoji = new { recent } }));   // PK-07
+        On<Guid>(h => users.OnFrequentEmojiChanged += h, h => users.OnFrequentEmojiChanged -= h,
+            userId => ToUser(userId, "me", new { emoji = new { frequent = users.GetFrequentEmojis(userId) } }));   // PK-07
         On<Guid>(h => quickReactions.OnChanged += h, h => quickReactions.OnChanged -= h,
             userId => ToUser(userId, "me", new { emoji = new { quickReactions = quickReactions.Get(userId) } }));   // MR-41
         On<Guid>(h => mutes.OnChanged += h, h => mutes.OnChanged -= h, userId => ToUser(userId, "me", new { mutes = mutes.For(userId) }));

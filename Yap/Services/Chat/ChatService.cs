@@ -863,7 +863,8 @@ public class ChatService
         }
 
         OnReactionChanged?.Invoke(message);
-        _userService.RecordEmojiUse(userId, emoji);   // a reaction, added or removed, moves the emoji to the front of the recent list (MR-44, PK-07)
+        // Hover quick-reactions and pill taps feed QuickReactionsService only; picks from the '+' reaction picker
+        // go through EmojisUsed so 1-click reactions do not crowd out text emojis in the picker (PK-07, MR-41).
         _quickReactions.RecordToggle(userId, emoji, added);
         _writer.Enqueue(added ? Writes.Reaction(messageId, userId, username, emoji) : Writes.DeleteReaction(messageId, userId, emoji));
         return null;

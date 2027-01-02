@@ -19,7 +19,7 @@ server, runs its steps, prints PASS or FAIL for each step, and stops the server 
   end row's button, the arrow, a send and a reconnect. It also checks the message search: above 768 px the field,
   the panel in the place of the sidebar, the highlight, a text in quotes, a long text, Escape and Ctrl+F; at
   768 px or less the sidebar row, the search screen, a result, the steps back, "Go to newest", a reconnect and the
-  two width tiers. Step 19 checks the Recent row of the emoji picker after a message with typed emoji. The last step checks
+  two width tiers. Step 19 checks the Frequent section of the emoji picker after a message with typed emoji. The last step checks
   that a change of the quick reactions changes the shown action bars and does not draw the rows again.
 - `links.mjs` checks the message links: the code of a message id, Copy Message Link in the More menu (also on a
   picture of someone else), a click on a link to another room and to the open room, a link to a direct message for

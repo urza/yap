@@ -60,7 +60,7 @@ public static class BootstrapEndpoints
                 Dms: chat.DmConversations(me.Id).Select(d => new DmDto(d.Channel.Id, d.Partner, d.LastMessageAt)).ToList(),
                 Unread: chat.UnreadCounts(me.Id),
                 Mutes: mutes.For(me.Id),
-                Emoji: new EmojiStateDto(users.GetRecentEmojis(me.Username), chat.QuickReactions(me.Id)),
+                Emoji: new EmojiStateDto(users.GetFrequentEmojis(me.Id), chat.QuickReactions(me.Id)),
                 FavoriteGifIds: gifs.GetFavorites(me.Id).Select(g => g.Id).ToList(),
                 EmojiImages: images.Rules.Stamp == emojiStamp ? null : images.Rules));   // where emoji pictures come from (text.js useImages); null: the client's copy is current
         }).AllowAnonymous();
@@ -79,4 +79,4 @@ public sealed record ClientConfigDto(
 
 public sealed record GifProviderDto(string Name, bool Configured, string AttributionImageUrl);
 
-public sealed record EmojiStateDto(List<string> Recent, IReadOnlyList<string> QuickReactions);
+public sealed record EmojiStateDto(IReadOnlyList<string> Frequent, IReadOnlyList<string> QuickReactions);

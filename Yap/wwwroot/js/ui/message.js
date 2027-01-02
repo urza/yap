@@ -18,7 +18,7 @@ import { api } from '../api.js';
 import { openInstallDialog } from '../pwa.js';
 import { voicePlayer } from './voice.js';
 import { video, gifLoop } from './video.js';
-import { recordEditedEmojis } from '../recent-emoji.js';
+import { recordEmojis, recordEditedEmojis } from '../frequent-emoji.js';
 import { linkOf, decorate } from '../message-links.js';
 import { thumbHashUrl, markLoaded, isLoaded, queueMediumUpgrade } from '../render/thumbhash.js';
 import { canForward, openForward } from './forward.js';
@@ -310,11 +310,12 @@ function renderReactions(rowNode, m) {
   }
 }
 
-async function react(rowNode, m, emoji) {
+async function react(rowNode, m, emoji, { fromPicker = false } = {}) {
   if (state.connection !== 'connected') { overlays.reason(rowNode, 'Needs a connection'); return; }   // MR-75
-  toggleReactionLocally(m.id, emoji, state.user.username);                                           // MR-40
+  const added = toggleReactionLocally(m.id, emoji, state.user.username);                             // MR-40
   const result = await hub.invoke('react', m.id, emoji);
   if (result?.error) { toggleReactionLocally(m.id, emoji, state.user.username); overlays.reason(document.getElementById(`msg-${m.id}`) ?? rowNode, result.error); }
+  else if (fromPicker && added) recordEmojis([emoji]);                                               // PK-07: '+' picker reactions count when added; quick/pill clicks do not
 }
 
 // ---- pending and failed rows (MR-69 to MR-72, IB-34) ----
@@ -414,7 +415,7 @@ function fillQuick(rowNode) {
 // and starts each GIF again. A bar that is not built yet reads the new list when it is built.
 export function redrawQuickReactions() {
   const next = quickKey();
-  if (next === drawnQuick) return;   // 'emoji' also fires when only the Recent list changed
+  if (next === drawnQuick) return;   // 'emoji' also fires when only the Frequent list changed
   drawnQuick = next;
   for (const rowNode of document.querySelectorAll('.message-group'))
     if (quickFilled.has(rowNode)) quickFillers.get(rowNode)?.();
@@ -457,7 +458,7 @@ function renderActions(rowNode, m) {
 
 function openReactionPicker(rowNode, m, anchor) {
   rowNode.classList.add('picker-open');   // the bar and the tint stay (MR-43)
-  reactionPicker(rowNode, anchor, emoji => react(live(rowNode), m, emoji), () => live(rowNode).classList.remove('picker-open'));
+  reactionPicker(rowNode, anchor, emoji => react(live(rowNode), m, emoji, { fromPicker: true }), () => live(rowNode).classList.remove('picker-open'));
 }
 
 function openMore(rowNode, m, anchor, event) {

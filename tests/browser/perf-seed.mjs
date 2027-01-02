@@ -272,7 +272,7 @@ export async function buildSeed({ dll, wwwroot, seedDir, runsDir, port }) {
 
 // The planned reactions, each from a page of the reacting person through the hub, as a tap sends it. The measured
 // person's page then marks every conversation read, so the sidebar starts without the counts the seed piled up, and
-// records a few emoji uses, so the picker's Recent row has content.
+// records a few emoji uses, so the picker's Frequent section has content.
 async function react(base, tokens, conversations) {
   const byPerson = new Map();
   let count = 0;
