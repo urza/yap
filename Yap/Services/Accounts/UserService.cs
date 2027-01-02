@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Yap.Models;
 using Yap.Models.Accounts;
 using Yap.Models.Notifications;
+using Yap.Services.Emoji;
 using Yap.Services.Persistence;
 
 namespace Yap.Services.Accounts;
@@ -22,12 +23,13 @@ public class UserService
     private readonly ConcurrentDictionary<Guid, User> _users = new();
     private readonly ConcurrentDictionary<string, Guid> _usernameToId = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, Guid> _tokenToId = new();
+    private readonly ConcurrentDictionary<Guid, EmojiFrecency> _emojiFrecency = new();
 
     /// <summary>Display name, avatar, bio or location changed; everyone redraws the person (ST-07).</summary>
     public event Action<User>? OnProfileChanged;
 
-    /// <summary>The recent emoji of a person changed (PK-07).</summary>
-    public event Action<Guid, List<string>>? OnRecentEmojiChanged;
+    /// <summary>The visible picker emoji grid of a person changed; the handler reads <see cref="GetRecentEmojis"/> so concurrent calls never send a stale grid last (PK-07).</summary>
+    public event Action<Guid>? OnRecentEmojiChanged;
 
     /// <summary>A setting of the account changed; the person's other devices merge the fields (ST-10, PK-07).</summary>
     public event Action<Guid, object>? OnSettingsChanged;
@@ -248,6 +250,7 @@ public class UserService
         if (IsAdmin(userId) || !_users.TryRemove(userId, out var user)) return null;
         _usernameToId.TryRemove(user.Username, out _);
         _tokenToId.TryRemove(user.Token, out _);
+        _emojiFrecency.TryRemove(userId, out _);
         _writer.Enqueue(Writes.DeleteUser(userId));
         _logger.LogInformation("Deleted user: {Username}", user.Username);
         return user;
@@ -614,8 +617,11 @@ public class UserService
         _writer.Enqueue(Writes.User(user));
     }
 
+    private EmojiFrecency EmojiFrecencyFor(User user) =>
+        _emojiFrecency.GetOrAdd(user.Id, _ => EmojiFrecency.Parse(user.RecentEmojis));
+
     /// <summary>
-    /// One use of an emoji from a reaction (MR-44) or a tab of an older build (SH-50).
+    /// One use of an emoji from a tab of an older build (SH-50).
     /// </summary>
     public void RecordEmojiUse(Guid userId, string? emoji)
     {
@@ -624,48 +630,26 @@ public class UserService
     }
 
     /// <summary>
-    /// Moves each emoji to the front of the 20 recent emoji in order: the last item becomes the first cell,
-    /// the same as tapping them one by one in the picker (PK-07).
+    /// Applies each emoji use in chronological order to the account's decayed frequency scores and recent tail (PK-07).
     /// </summary>
     public void RecordEmojiUses(Guid userId, IReadOnlyList<string>? emojis)
     {
         if (emojis is null || emojis.Count == 0 || !_users.TryGetValue(userId, out var user)) return;
-        List<string>? snapshot = null;
-        // Protects the read-modify-write of RecentEmojis across concurrent hub calls.
-        // It does not guard PersistenceWriter, which reads the User fields later on its own thread (Writes.cs:90).
-        lock (user)
-        {
-            var recent = GetRecentEmojis(user.Username);
-            var before = user.RecentEmojis;
-            var anyValid = false;
-            foreach (var emoji in emojis.TakeLast(20))   // the list is in the order of use, so its end holds the newest; Take(20) kept the oldest
-            {
-                if (string.IsNullOrEmpty(emoji) || emoji.Length > 64) continue;
-                recent.Remove(emoji);
-                recent.Insert(0, emoji);
-                anyValid = true;
-            }
-            if (!anyValid) return;
-            if (recent.Count > 20) recent.RemoveRange(20, recent.Count - 20);
-            var serialized = System.Text.Json.JsonSerializer.Serialize(recent);
-            if (serialized != before)
-            {
-                user.RecentEmojis = serialized;
-                snapshot = recent;
-            }
-        }
-        if (snapshot is not null)
-        {
-            _writer.Enqueue(Writes.User(user));
-            OnRecentEmojiChanged?.Invoke(userId, snapshot);
-        }
+        var frecency = EmojiFrecencyFor(user);
+        // Assigning User.RecentEmojis inside RecordUses's lock prevents concurrent hub calls from overwriting
+        // a newer serialized state with an older one; PersistenceWriter reads the field later (Writes.cs:90).
+        var (applied, gridChanged) = frecency.RecordUses(emojis, serialized => user.RecentEmojis = serialized);
+        if (!applied) return;
+
+        _writer.Enqueue(Writes.User(user));
+        if (gridChanged) OnRecentEmojiChanged?.Invoke(userId);
     }
 
     /// <summary>
-    /// Gets the recent emojis list for a user (deserialized from in-memory User).
+    /// Gets the 32-slot blended picker emoji grid for a user.
     /// </summary>
-    public List<string> GetRecentEmojis(string username) =>
-        ParseJsonList<string>(GetByUsername(username)?.RecentEmojis);
+    public IReadOnlyList<string> GetRecentEmojis(Guid userId) =>
+        _users.TryGetValue(userId, out var user) ? EmojiFrecencyFor(user).Grid : [];
 
     /// <summary>
     /// Gets the recent GIF entry IDs for a user (deserialized from in-memory User).

@@ -4,16 +4,16 @@
 import { state } from '../store.js';
 import { clone, el, replace } from '../render/dom.js';
 import { emojiImage, packImage } from '../render/text.js';
-import { recordEmojis } from '../recent-emoji.js';
+import { displayRecent } from '../recent-emoji.js';
 import * as overlays from './overlays.js';
 
 const CATEGORY_NAMES = { smileys: 'Smileys', gestures: 'Gestures', animals: 'Animals', nature: 'Nature', food: 'Food', activities: 'Activities', travel: 'Travel', objects: 'Objects', symbols: 'Symbols', flags: 'Flags' };
 const baseKey = s => s.replace(/\ud83c[\udffb-\udfff]|\ufe0f/g, '');   // maps a skin-tone emoji in Recent to its base keyword entry
 
-// EmojiPicker({ onPick(emojiOrShortcode), recordUse = true }) returns { element, opened() }. opened() refreshes
-// Recent and clears the search (PK-06, PK-08) and must be called on every open. With recordUse false, the caller
-// records the use itself, as a reaction does (MR-44).
-export function EmojiPicker({ onPick, recordUse = true }) {
+// EmojiPicker({ onPick(emojiOrShortcode) }) returns { element, opened() }. opened() refreshes Recent and clears
+// the search (PK-06, PK-08) and must be called on every open. Callers record emoji uses themselves so composer
+// drafts can deduplicate picks against sends and reaction pickers can count additions only (PK-07, MR-44).
+export function EmojiPicker({ onPick }) {
   const picker = clone('t-emoji-picker');
   const sidebar = picker.querySelector('.emoji-sidebar');
   const content = picker.querySelector('.emoji-content');
@@ -66,7 +66,6 @@ export function EmojiPicker({ onPick, recordUse = true }) {
     button.addEventListener('pointerdown', e => e.preventDefault());
     button.addEventListener('click', () => {
       onPick(c.value);                                                               // IB-44
-      if (recordUse) recordEmojis([c.value]);                                        // after onPick: a fault here never blocks the insert (PK-07)
       if (overlays.isPhone() && document.activeElement === search) search.blur();    // PK-47
     });
     return button;
@@ -76,7 +75,7 @@ export function EmojiPicker({ onPick, recordUse = true }) {
   function fillRecent() {
     const grid = sections.querySelector('[data-section="recent"] .emoji-grid');
     if (!grid) return;
-    const recent = state.emoji?.recent ?? [];
+    const recent = displayRecent();
     if (!recent.length) { replace(grid, [el('div', { class: 'emoji-empty' }, 'No recent emojis yet')]); return; }
     replace(grid, recent.map(v => cell(v.startsWith(':') ? { value: v, keywords: v.toLowerCase(), title: v, node: () => packImage(v.slice(1, -1), 'text') ?? document.createTextNode(v) }
                                                         : { value: v, keywords: kwByBase.get(baseKey(v)) ?? '', node: () => emojiImage(v, 'text', { lazy: true }) })));
@@ -149,9 +148,9 @@ export function reactionPicker(rowNode, anchor, onPick, onClose) {
   let picker;
   // The keyboard opens a second picker while the first is open (Tab out of it, Enter on another row's button: no
   // outside tap closes the first). The shared one stays in the first, and this open gets a picker of its own, as before.
-  if (shared?.element.isConnected) picker = EmojiPicker({ onPick: pick, recordUse: false });   // React records the use (MR-44)
+  if (shared?.element.isConnected) picker = EmojiPicker({ onPick: pick });
   else {
-    if (shared?.rules !== state.emojiImages) shared = { ...EmojiPicker({ onPick: emoji => pickHandler(emoji), recordUse: false }), rules: state.emojiImages };
+    if (shared?.rules !== state.emojiImages) shared = { ...EmojiPicker({ onPick: emoji => pickHandler(emoji) }), rules: state.emojiImages };
     pickHandler = pick;
     picker = shared;
   }

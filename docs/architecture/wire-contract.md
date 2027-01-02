@@ -73,12 +73,12 @@ The client calls the methods with these camelCase names; SignalR matches the ser
 | `beaconNonce` | | nonce or null | The single-use nonce for the IPv4 beacon of this connection, asked for when the bootstrap names a beacon URL. The hub mints it because a client that skips the negotiate step does not know its connection id. |
 | `reportLoad` | { html, scripts, bootstrap, paint, socket, rows, protocol, requests, cached, bytes, hidden } | | Once per page load, from the first conversation of the load when the server's rows are on screen. The six phases are ms from the navigation start; a phase the load did not reach is null. The counts are same-origin files, the page included. Feeds the load-time table (AD-41). |
 | `setStatus` | "online" \| "away" \| "invisible" | | Account-wide (PR-01). |
-| `react` | messageId, emoji | error | Toggle (MR-40). Also updates recent emoji (MR-44) and the quick reactions (MR-41). |
+| `react` | messageId, emoji | error | Toggle (MR-40). Also updates the quick reactions (MR-41). |
 | `edit` | messageId, text | error | Own text rows only (MR-57). |
 | `delete` | messageId | error | Own rows only (MR-64). |
 | `pin` | channelId, messageId | error | Up to three per conversation, the newest first (MR-77, MR-78). Both people of a DM; in a room the admin, or whoever the room's pin setting allows (AD-37). Also stores a system line in the conversation, sent as a `message` with `kind: "pin"`: it counts for nobody and sends no push (MR-80). |
 | `unpin` | channelId, messageId | error | The same rights. The channel id is named because the message may be older than the ones in memory. |
-| `emojisUsed` | emojis | | The emoji of a pick in the composer picker, of a sent message or of a saved edit, in the order of use (PK-07, PK-50). The page sends the list again after a connect when no answer came (PK-51). |
+| `emojisUsed` | emojis | | The emoji of a pick in the composer picker, an added reaction from the reaction picker, a sent message or a saved edit, in the order of use (PK-07, PK-50). The page sends unsent uses after a connect when no answer came (PK-51). |
 | `emojiUsed` | emoji | | One emoji. Only a page of a build before 2026-11-17 calls it (SH-50). |
 
 `Conversation`:

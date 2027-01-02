@@ -1,8 +1,9 @@
-// Recent emoji of the account (PK-07): one path for a picker tap, a sent message and an edit.
+// Blended frequent + recent emoji of the account (PK-07): one path for a composer picker tap, a reaction picker
+// pick, a sent message and an edit.
 //
-// Keeps unsent uses under 'pendingEmoji' in IndexedDB kv. offline-design-notes.md ("No operation queue") rules out
-// general operation queues; this list is a safe exception because moving an emoji to the front is idempotent —
-// sending the list twice gives the same Recent row, with no operation id and no conflict rule.
+// The server is the single owner of frecency scoring (EmojiFrecency.cs). This module queues unsent uses under
+// 'pendingEmoji' in IndexedDB kv so offline picks survive reloads until reconnect, and exposes displayRecent()
+// as an idempotent tail overlay on top of store.state.emoji.recent (the clean server-confirmed base).
 
 import * as store from './store.js';
 import * as hub from './hub.js';
@@ -10,49 +11,106 @@ import * as db from './offline/db.js';
 import { extractPickerEmojis } from './render/text.js';
 
 const PENDING_KEY = 'pendingEmoji';
-let pendingEmojis = [];
-let flushing = false;
+const MAX_DISPLAY = 32;     // mirrors EmojiFrecency.MaxDisplay on the server (PK-07)
+const MAX_FREQUENT = 24;    // mirrors EmojiFrecency.MaxFrequent on the server (PK-07)
+const MAX_BATCH = 100;      // mirrors EmojiFrecency.MaxBatch on the server
 
-store.on('user', () => { if (!store.state.user) pendingEmojis = []; });
+let inFlight = [];          // batch currently awaiting hub.invoke('emojisUsed')
+let pending = [];           // unsent uses queued behind inFlight (or waiting offline)
+let session = 0;            // incremented on sign-out so a late invoke reply cannot touch the next account
 
-// Runs beside GET /api/bootstrap on every connect (hub.js:132-135), so a pending flush adds no round trip.
-// Resets ownEmojiUses synchronously first: uses from an earlier session are on the server already, while
-// pendingEmojis (and anything added while bootstrap is in flight) stays protected in store.applyBootstrap.
-hub.onConnected(() => {
-  store.setOwnEmojiUses(pendingEmojis);
-  return flushPendingEmojis();
+store.on('user', () => {
+  if (!store.state.user) {
+    session++;
+    inFlight = [];
+    pending = [];
+  }
 });
 
-async function flushPendingEmojis() {
-  if (flushing || !pendingEmojis.length || !hub.connected()) return;
-  flushing = true;
-  const batch = pendingEmojis;
-  const result = await hub.invoke('emojisUsed', batch);   // returns { error }, never throws
-  flushing = false;
-  if (result?.error || !store.state.user) return;         // stays in pendingEmojis for the next connect
-  if (pendingEmojis === batch) { pendingEmojis = []; db.del(db.STORES.kv, PENDING_KEY); }
-  else flushPendingEmojis();                              // a use arrived during the call: send the newer list
+// Runs beside GET /api/bootstrap on every connect (hub.js), so a pending flush adds no round trip.
+hub.onConnected(() => flushPendingEmojis());
+
+// Deduplicates a single message, edit or pick batch, keeping the last occurrence of up to 32 valid strings in order.
+function compactEmojis(list) {
+  const seen = new Set();
+  const out = [];
+  for (let i = list.length - 1; i >= 0 && out.length < MAX_DISPLAY; i--) {
+    const e = list[i];
+    if (typeof e === 'string' && e.length > 0 && e.length <= 64 && !seen.has(e)) { seen.add(e); out.push(e); }
+  }
+  return out.reverse();
 }
 
-// Called from picker click, composer send() and message edit: catches its own errors so it can never abort a send or tap.
+// Validates and bounds the offline queue across multiple sends without collapsing repeated uses across messages.
+function boundQueue(list) {
+  const valid = [];
+  for (const e of list) {
+    if (typeof e === 'string' && e.length > 0 && e.length <= 64) valid.push(e);
+  }
+  return valid.length > MAX_BATCH ? valid.slice(-MAX_BATCH) : valid;
+}
+
+function persistPending() {
+  const all = inFlight.length ? boundQueue([...inFlight, ...pending]) : pending;
+  if (all.length) db.put(db.STORES.kv, all, PENDING_KEY);     // db.js resolves null on failure and never rejects
+  else db.del(db.STORES.kv, PENDING_KEY);
+}
+
+async function flushPendingEmojis() {
+  if (inFlight.length || !pending.length || !hub.connected()) return;
+  const s = session;
+  inFlight = pending;
+  pending = [];
+  const result = await hub.invoke('emojisUsed', inFlight);     // returns { error }, never throws
+  if (s !== session || !store.state.user) return;
+  if (result?.error) {
+    pending = boundQueue([...inFlight, ...pending]);
+    inFlight = [];
+    persistPending();                                          // stays on disk for the next connect
+    return;
+  }
+  inFlight = [];
+  persistPending();
+  if (pending.length) flushPendingEmojis();                    // uses arrived while the call was in flight
+}
+
+// Picker grid to display (PK-07, PK-51): keeps the server's top 24 frequent staples in place and prepends any
+// unconfirmed local picks not already in those 24 into the bottom recent tail. Set-based and idempotent, so
+// overlapping bootstrap, me and emojisUsed responses never duplicate or drop cells.
+export function displayRecent() {
+  const base = store.state.emoji?.recent ?? [];
+  const local = inFlight.length ? [...inFlight, ...pending] : pending;
+  if (!local.length) return base;
+
+  const frequent = base.slice(0, MAX_FREQUENT);
+  const seen = new Set(frequent);
+  const tailLimit = MAX_DISPLAY - frequent.length;
+  const localTail = [];
+  for (let i = local.length - 1; i >= 0 && localTail.length < tailLimit; i--) {
+    const e = local[i];
+    if (!seen.has(e)) { seen.add(e); localTail.push(e); }
+  }
+  const baseTail = base.slice(MAX_FREQUENT).filter(e => !seen.has(e));
+  return [...frequent, ...localTail, ...baseTail].slice(0, MAX_DISPLAY);
+}
+
+// Called from composer picker tap, reaction picker add, composer send() and message edit: catches its own errors
+// so it can never abort a send or tap.
 export function recordEmojis(emojis) {
   try {
-    const list = store.compactEmojis(emojis);
+    const list = compactEmojis(emojis);
     if (!store.state.user || !list.length) return;
-    const changed = store.recordRecentEmojis(list);
-    // When the page's list did not change and nothing waits for the server, the server already has this order:
-    // sending a message right after picking its emoji in the picker sends nothing a second time.
-    if (!changed && store.state.emoji && !pendingEmojis.length) return;
-    pendingEmojis = store.compactEmojis([...pendingEmojis, ...list]);
-    db.put(db.STORES.kv, pendingEmojis, PENDING_KEY);     // db.js resolves null on failure and never rejects
+    pending = boundQueue([...pending, ...list]);
+    persistPending();
     flushPendingEmojis();
   } catch (e) { console.warn('recordEmojis', e); }
 }
 
-export async function recordTextEmojis(text) {
+export async function recordTextEmojis(text, exclude = null) {
   try {
     const emojis = await extractPickerEmojis(text);
-    if (emojis.length) recordEmojis(emojis);
+    const fresh = exclude?.size ? emojis.filter(e => !exclude.has(e)) : emojis;
+    if (fresh.length) recordEmojis(fresh);
   } catch (e) { console.warn('recordTextEmojis', e); }
 }
 
@@ -77,8 +135,9 @@ export async function restorePendingEmojis(prefetched = null) {
   try {
     const stored = await (prefetched ?? db.get(db.STORES.kv, PENDING_KEY));
     if (!Array.isArray(stored) || !stored.length || !store.state.user) return;
-    pendingEmojis = store.compactEmojis([...stored, ...pendingEmojis]);
-    store.recordRecentEmojis(pendingEmojis);              // also adds them to ownEmojiUses if connect() started already
-    flushPendingEmojis();                                 // connect() may have finished while db.get was in flight
+    const valid = boundQueue(stored);
+    if (!valid.length) return;
+    pending = boundQueue([...valid, ...pending]);
+    flushPendingEmojis();                                      // connect() may have finished while db.get was in flight
   } catch (e) { console.warn('restorePendingEmojis', e); }
 }
