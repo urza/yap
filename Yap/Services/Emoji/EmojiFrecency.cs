@@ -5,26 +5,26 @@ namespace Yap.Services.Emoji;
 
 /// <summary>
 /// Per-account blended emoji picker state (PK-07): keeps decayed frequency scores and recent picks in memory,
-/// builds the 32-slot grid (24 top-weighted staples + 8 newest picks not already in those 24), and serializes
+/// builds the 40-slot grid (32 top-weighted staples + 8 newest picks not already in those 32), and serializes
 /// into a compact JSON shape ({k, s, r}) that stores each emoji string once to fit within Users.RecentEmojis.
 /// </summary>
 public sealed class EmojiFrecency
 {
-    public const int MaxDisplay = 32;        // 4 full rows of 8 on desktop
-    public const int MaxFrequent = 24;       // rows 1 to 3: top decayed-frequency staples
-    public const int MaxRecentTail = 8;      // row 4: newest picks not already in top 24
-    private const int MaxRecentHistory = 32; // worst-case depth so all 8 tail slots fill even if top 24 are newest
+    public const int MaxDisplay = 40;        // 5 full rows of 8 on desktop
+    public const int MaxFrequent = 32;       // rows 1 to 4: top decayed-frequency staples
+    public const int MaxRecentTail = 8;      // row 5: newest picks not already in top 32
+    private const int MaxRecentHistory = 40; // worst-case depth so all 8 tail slots fill even if top 32 are newest
     private const int MaxTrackedScores = 64;
     private const int MaxBatch = 100;
     private const int MaxJsonLength = 2048;  // matches ChatDbContext.OnModelCreating HasMaxLength(2048)
 
-    // 0.99 gives a steady-state weight budget of 100 (~69-use half-life), keeping 24 active staples
+    // 0.99 gives a steady-state weight budget of 100 (~69-use half-life), keeping 32 active staples
     // above 1.0 so a single-use discovery lands in the 8-slot recent tail first before graduating.
     private const double Decay = 0.99;
     private const double ScoreEpsilon = 0.05;
 
     // Each emoji string is stored once in Keys (ranked order); Recent holds indices into Keys.
-    // Deduplicating strings keeps 64 Unicode emojis + 32 recent indices well below 2048 chars
+    // Deduplicating strings keeps 64 Unicode emojis + 40 recent indices well below 2048 chars
     // even with System.Text.Json's default \uXXXX escaping of astral code points.
     private sealed record StoredState(
         [property: JsonPropertyName("k")] List<string> Keys,
@@ -36,7 +36,7 @@ public sealed class EmojiFrecency
     private readonly List<string> _recentUses = [];
     private IReadOnlyList<string> _grid = [];
 
-    /// <summary>Latest 32-slot blended picker grid (lock-free read).</summary>
+    /// <summary>Latest 40-slot blended picker grid (lock-free read).</summary>
     public IReadOnlyList<string> Grid => Volatile.Read(ref _grid);
 
     /// <summary>
@@ -162,7 +162,7 @@ public sealed class EmojiFrecency
 
         if (_scores.Count > MaxTrackedScores)
         {
-            // Protect all recent uses (<= 32 < 64) so every recent entry stays tracked in _scores
+            // Protect all recent uses (<= 40 < 64) so every recent entry stays tracked in _scores
             // and can be indexed cleanly in the compact {k, s, r} JSON representation.
             var protectedRecent = _recentUses.ToHashSet(StringComparer.Ordinal);
             var victims = _scores
@@ -269,10 +269,10 @@ public sealed class EmojiFrecency
         var frequent = ranked.Take(MaxFrequent).ToList();
         var frequentSet = frequent.ToHashSet(StringComparer.Ordinal);
 
-        // Reserve the bottom tail for the newest picks not already shown in the top 24 frequent slots.
+        // Reserve the bottom tail for the newest picks not already shown in the top 32 frequent slots.
         var tail = _recentUses.Where(e => !frequentSet.Contains(e)).Take(MaxRecentTail).ToList();
 
-        // Fill any unused tail slots from ranked #25+ so users with 32+ emojis always see a full 32-cell grid.
+        // Fill any unused tail slots from ranked #33+ so users with 40+ emojis always see a full 40-cell grid.
         var neededExtra = MaxDisplay - frequent.Count - tail.Count;
         if (neededExtra > 0 && ranked.Count > frequent.Count)
         {

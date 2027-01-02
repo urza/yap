@@ -11,8 +11,8 @@ import * as db from './offline/db.js';
 import { extractPickerEmojis } from './render/text.js';
 
 const PENDING_KEY = 'pendingEmoji';
-const MAX_DISPLAY = 32;     // mirrors EmojiFrecency.MaxDisplay on the server (PK-07)
-const MAX_FREQUENT = 24;    // mirrors EmojiFrecency.MaxFrequent on the server (PK-07)
+const MAX_DISPLAY = 40;     // mirrors EmojiFrecency.MaxDisplay on the server (PK-07)
+const MAX_FREQUENT = 32;    // mirrors EmojiFrecency.MaxFrequent on the server (PK-07)
 const MAX_BATCH = 100;      // mirrors EmojiFrecency.MaxBatch on the server
 
 let inFlight = [];          // batch currently awaiting hub.invoke('emojisUsed')
@@ -30,7 +30,7 @@ store.on('user', () => {
 // Runs beside GET /api/bootstrap on every connect (hub.js), so a pending flush adds no round trip.
 hub.onConnected(() => flushPendingEmojis());
 
-// Deduplicates a single message, edit or pick batch, keeping the last occurrence of up to 32 valid strings in order.
+// Deduplicates a single message, edit or pick batch, keeping the last occurrence of up to 40 valid strings in order.
 function compactEmojis(list) {
   const seen = new Set();
   const out = [];
@@ -74,8 +74,8 @@ async function flushPendingEmojis() {
   if (pending.length) flushPendingEmojis();                    // uses arrived while the call was in flight
 }
 
-// Picker grid to display (PK-07, PK-51): keeps the server's top 24 frequent staples in place and prepends any
-// unconfirmed local picks not already in those 24 into the bottom recent tail. Set-based and idempotent, so
+// Picker grid to display (PK-07, PK-51): keeps the server's top 32 frequent staples in place and prepends any
+// unconfirmed local picks not already in those 32 into the bottom recent tail. Set-based and idempotent, so
 // overlapping bootstrap, me and emojisUsed responses never duplicate or drop cells.
 export function displayRecent() {
   const base = store.state.emoji?.recent ?? [];

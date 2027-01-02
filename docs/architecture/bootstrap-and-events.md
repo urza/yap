@@ -65,7 +65,7 @@ api.MapGet("/bootstrap", (HttpContext http, ClaimsPrincipal principal, UserServi
 | `dms` | ChatService | the signed-in person's direct messages that have at least one message (SH-29) |
 | `unread` | ChatService | the signed-in person's unread counts that are above zero (NT-01) |
 | `mutes` | NotificationSettingsService | the server mute and its end time, the DM mode, the room mode, the new-DMs bell, the per-conversation choices (NT-16) |
-| `emoji` | UserService, QuickReactionsService | the 32-slot blended picker emoji grid (PK-07) and the three quick reactions (MR-41). ChatService passes the call for the quick reactions on |
+| `emoji` | UserService, QuickReactionsService | the 40-slot blended picker emoji grid (PK-07) and the three quick reactions (MR-41). ChatService passes the call for the quick reactions on |
 | `favoriteGifIds` | GifService | the ids of the person's favourite GIFs. The star on a GIF in a message uses this (MR-30) |
 | `emojiImages` | EmojiImages, CustomEmojiService | where emoji pictures come from (GEN-20): the Twemoji base URL, the names of the self-hosted overrides, the custom packs with their shortcodes, and a stamp of that content. It is in the bootstrap, and not in a document of its own, because the stored copy paints before any answer: with these rules in it, no row is ever drawn with the device's own emoji font and redrawn later. The client sends the stamp it holds as `?emojiStamp=`, and the part is `null` while the rules match, so the packs do not travel on every connect. The picker's list (categories, keywords) is fixed for a build and ships with the shell as `js/data/emoji-list.js` |
 

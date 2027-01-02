@@ -646,7 +646,7 @@ public class UserService
     }
 
     /// <summary>
-    /// Gets the 32-slot blended picker emoji grid for a user.
+    /// Gets the 40-slot blended picker emoji grid for a user.
     /// </summary>
     public IReadOnlyList<string> GetRecentEmojis(Guid userId) =>
         _users.TryGetValue(userId, out var user) ? EmojiFrecencyFor(user).Grid : [];
